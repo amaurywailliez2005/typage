@@ -4740,6 +4740,7 @@ review-suggestion	Replacement text	Texte de remplacement
 	You have version {version}.	Vous avez la version {version}.
 	Typage closes, updates itself and opens again. It asks about unsaved changes first.	Typage se ferme, se met à jour et se rouvre. Il propose d’abord d’enregistrer vos modifications.
 	Update and restart	Mettre à jour et redémarrer
+	Download the new version from its page, then put it in place of this one.	Téléchargez la nouvelle version sur sa page, puis mettez-la à la place de celle-ci.
 	This copy of Typage was not set up by its installer: download the new version from its page.	Cette copie de Typage n’a pas été installée par son installateur : téléchargez la nouvelle version sur sa page.
 	Open the download page	Ouvrir la page de téléchargement
 	Downloading the update… {percent} %	Téléchargement de la mise à jour… {percent} %

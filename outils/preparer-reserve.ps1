@@ -5,7 +5,7 @@
 # 'Continue' : cargo écrit ses messages sur stderr, que PowerShell 5.1 prendrait pour une erreur.
 $ErrorActionPreference = 'Continue'
 $racine = Split-Path -Parent $PSScriptRoot
-$env:CARGO_HOME = Join-Path $racine '.deps\cargo'
+$env:CARGO_HOME = Join-Path $racine '.deps/cargo'
 Push-Location $racine
 try {
     cargo fetch --locked
@@ -14,7 +14,7 @@ try {
         exit 1
     }
     # Les deux modèles OCR (licence CC-BY-SA-4.0), vérifiés par leur empreinte (ATTRIBUTION.toml).
-    $modeles = Join-Path $racine '.deps\models'
+    $modeles = Join-Path $racine '.deps/models'
     New-Item -ItemType Directory -Force $modeles | Out-Null
     $attendus = @{
         'text-detection.onnx'   = 'a917b23dbd9524b465df7e922641b3ff2981623df4ded5a0234004ef2fee7cfe'

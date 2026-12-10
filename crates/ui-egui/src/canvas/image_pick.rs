@@ -340,8 +340,8 @@ pub(crate) fn safe_name(s: &str) -> String {
 /// The per-user folder that holds the file of the last Copy Image in Original Format: `Clipboard`
 /// in the portable data folder in portable mode ([`crate::portable`]), otherwise the platform's
 /// per-user cache folder: `~/Library/Caches/Pdf_best/Clipboard` (macOS),
-/// `%LOCALAPPDATA%\Typage\Clipboard` (Windows), or `$XDG_CACHE_HOME/pdfcraft/clipboard` /
-/// `~/.cache/pdfcraft/clipboard` (others). Never the shared temporary folder, where another user
+/// `%LOCALAPPDATA%\Typage\Clipboard` (Windows), or `$XDG_CACHE_HOME/typage/clipboard` /
+/// `~/.cache/typage/clipboard` (others). Never the shared temporary folder, where another user
 /// could plant a link or a folder of their own.
 #[cfg(not(target_arch = "wasm32"))]
 fn clipboard_dir() -> Option<std::path::PathBuf> {
@@ -355,7 +355,7 @@ fn clipboard_dir() -> Option<std::path::PathBuf> {
     } else if cfg!(windows) {
         env("LOCALAPPDATA").map(|d| d.join("Pdf_best").join("Clipboard"))
     } else {
-        env("XDG_CACHE_HOME").or_else(|| env("HOME").map(|h| h.join(".cache"))).map(|d| d.join("pdfcraft/clipboard"))
+        env("XDG_CACHE_HOME").or_else(|| env("HOME").map(|h| h.join(".cache"))).map(|d| d.join("typage/clipboard"))
     }
 }
 

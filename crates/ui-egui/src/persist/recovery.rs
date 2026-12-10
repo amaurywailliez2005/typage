@@ -170,7 +170,7 @@ impl RecoveryStore {
     /// `Recovery` in the portable data folder in portable mode ([`crate::portable`]), otherwise
     /// the platform's per-user data folder: `~/Library/Application Support/Pdf_best/Recovery`
     /// (macOS), `%LOCALAPPDATA%\Typage\Recovery` (Windows), or
-    /// `$XDG_DATA_HOME/pdfcraft/recovery` / `~/.local/share/pdfcraft/recovery` (others).
+    /// `$XDG_DATA_HOME/typage/recovery` / `~/.local/share/typage/recovery` (others).
     pub fn default_dir() -> Option<PathBuf> {
         if let Some(dir) = crate::portable::data_dir() {
             return Some(dir.join("Recovery"));
@@ -181,7 +181,7 @@ impl RecoveryStore {
         } else if cfg!(windows) {
             env("LOCALAPPDATA").map(|d| d.join("Pdf_best").join("Recovery"))
         } else {
-            env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local/share"))).map(|d| d.join("pdfcraft/recovery"))
+            env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local/share"))).map(|d| d.join("typage/recovery"))
         }
     }
 
@@ -204,7 +204,7 @@ pub fn default_dictionary_dir() -> Option<PathBuf> {
     } else if cfg!(windows) {
         env("LOCALAPPDATA").map(|d| d.join("Pdf_best").join("Dictionary"))
     } else {
-        env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local/share"))).map(|d| d.join("pdfcraft/dictionary"))
+        env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local/share"))).map(|d| d.join("typage/dictionary"))
     }
 }
 

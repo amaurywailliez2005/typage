@@ -4156,6 +4156,7 @@ document scrollbar width	Wide	Breit
 	You have version {version}.	Sie haben Version {version}.
 	Typage closes, updates itself and opens again. It asks about unsaved changes first.	Typage wird geschlossen, aktualisiert und wieder geöffnet. Vorher fragt es nach ungespeicherten Änderungen.
 	Update and restart	Aktualisieren und neu starten
+	Download the new version from its page, then put it in place of this one.	Laden Sie die neue Version von der Downloadseite und ersetzen Sie damit diese.
 	This copy of Typage was not set up by its installer: download the new version from its page.	Diese Kopie von Typage wurde nicht mit dem Installationsprogramm eingerichtet: Laden Sie die neue Version von der Downloadseite.
 	Open the download page	Downloadseite öffnen
 	Downloading the update… {percent} %	Update wird heruntergeladen… {percent} %

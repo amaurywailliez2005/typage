@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Typage
+GenericName=PDF Editor
+GenericName[fr]=Éditeur de PDF
+Comment=Read, annotate and edit PDFs, with Typst formulas
+Comment[fr]=Lire, annoter et modifier des PDF, avec des formules Typst
+Exec=typage %U
+TryExec=typage
+Icon=io.github.amaurywailliez2005.typage
+Terminal=false
+StartupNotify=true
+StartupWMClass=io.github.amaurywailliez2005.typage
+Categories=Office;Viewer;
+Keywords=pdf;viewer;editor;annotate;sign;forms;merge;split;typst;
+MimeType=application/pdf;

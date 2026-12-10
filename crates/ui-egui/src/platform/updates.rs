@@ -26,8 +26,15 @@ use crate::{
 pub const REPO: &str = "amaurywailliez2005/typage";
 /// Where every Typage release is listed.
 pub const RELEASES_PAGE: &str = "https://github.com/amaurywailliez2005/typage/releases";
-/// The installer's name in every release (`packaging/windows/typage.nsi`).
-pub const SETUP: &str = "Typage-Setup.exe";
+/// This system's file in every release (`.github/workflows/release.yml`): a release without it is
+/// not offered. Only Windows installs it by itself; macOS and Linux open the download page.
+pub const SETUP: &str = if cfg!(target_os = "macos") {
+    "Typage-macOS.dmg"
+} else if cfg!(windows) {
+    "Typage-Setup.exe"
+} else {
+    "Typage-Linux.AppImage"
+};
 /// Written beside the program by the installer: only such a copy can update itself.
 pub const UNINSTALLER: &str = "Desinstaller.exe";
 /// Makes a copy count as another version, to try an update.
@@ -471,9 +478,14 @@ fn body(ui: &mut egui::Ui, updates: &Updates, t: &Tokens) -> Buttons {
                     tl!("Typage closes, updates itself and opens again. It asks about unsaved changes first."),
                     (tl!("Update and restart"), Answer::Download(release.clone())),
                 )
-            } else {
+            } else if cfg!(windows) {
                 (
                     tl!("This copy of Typage was not set up by its installer: download the new version from its page."),
+                    (tl!("Open the download page"), Answer::Page(release.html_url.clone())),
+                )
+            } else {
+                (
+                    tl!("Download the new version from its page, then put it in place of this one."),
                     (tl!("Open the download page"), Answer::Page(release.html_url.clone())),
                 )
             };

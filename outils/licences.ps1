@@ -2,13 +2,15 @@
 # programme, dans dist\LICENCES-TIERCES.txt. L'installateur le pose à côté de Typage : les licences
 # MIT, BSD, ISC, Apache… demandent que leur texte accompagne chaque copie.
 # Appelé par outils\installateur.ps1.
+param([string]$Cible = 'x86_64-pc-windows-msvc')
 $ErrorActionPreference = 'Stop'
 $racine = Split-Path -Parent $PSScriptRoot
-$env:CARGO_HOME = Join-Path $racine '.deps\cargo'
+$env:CARGO_HOME = Join-Path $racine '.deps/cargo'
 $env:CARGO_NET_OFFLINE = 'true'
 Push-Location $racine
 try {
-    $json = cmd /c "cargo metadata --offline --locked --format-version 1 --filter-platform x86_64-pc-windows-msvc 2>nul"
+    $demande = "cargo metadata --offline --locked --format-version 1 --filter-platform $Cible"
+    $json = if ($IsLinux -or $IsMacOS) { sh -c "$demande 2>/dev/null" } else { cmd /c "$demande 2>nul" }
     if ($LASTEXITCODE -ne 0) { throw "cargo metadata a échoué" }
     $m = ($json -join "`n") | ConvertFrom-Json
 } finally { Pop-Location }
@@ -42,7 +44,7 @@ foreach ($id in ($vus.Keys | Sort-Object)) {
     $dossier = Split-Path -Parent $p.manifest_path
     $trouves = @()
     # Une bibliothèque rangée dans un dépôt à plusieurs pièces a sa licence plus haut.
-    while ($dossier -and -not $trouves -and $dossier -notmatch '\\(checkouts|src|vendor)$' -and $dossier -ne $racine) {
+    while ($dossier -and -not $trouves -and $dossier -notmatch '[\\/](checkouts|src|vendor)$' -and $dossier -ne $racine) {
         $trouves = @(Get-ChildItem -LiteralPath $dossier -File | Where-Object { $_.Name -match $motif })
         $sous = Get-ChildItem -LiteralPath $dossier -Directory | Where-Object { $_.Name -match '^licen[cs]es?$' }
         if ($sous) { $trouves += @($sous | Get-ChildItem -File -Recurse) }
@@ -70,7 +72,7 @@ if ($sansTexte) {
     [void]$b.AppendLine("`n" + ('=' * 78) + "`nPaquets publiés sans fichier de licence ; licence déclarée par leurs auteurs :`n")
     foreach ($n in $sansTexte) { [void]$b.AppendLine($n) }
 }
-$sortie = Join-Path $racine 'dist\LICENCES-TIERCES.txt'
+$sortie = Join-Path $racine 'dist/LICENCES-TIERCES.txt'
 New-Item -ItemType Directory -Force (Split-Path -Parent $sortie) | Out-Null
 [IO.File]::WriteAllText($sortie, $b.ToString(), (New-Object System.Text.UTF8Encoding $true))
 Write-Host "OK : dist\LICENCES-TIERCES.txt ($($vus.Count) pièces, $($textes.Count) textes, $($sansTexte.Count) sans fichier)" -ForegroundColor Green

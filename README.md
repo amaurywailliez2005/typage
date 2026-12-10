@@ -8,7 +8,9 @@ Annotations en <b>Typst</b> : formules, tableaux, encadrés, dessinés en vector
 
 ## Installer
 
-Windows 10 ou 11, 64 bits : téléchargez
+### Windows 10 ou 11 (64 bits)
+
+Téléchargez
 **[Typage-Setup.exe](https://github.com/amaurywailliez2005/typage/releases/latest/download/Typage-Setup.exe)**
 et ouvrez-le. Aucun droit d'administrateur n'est nécessaire.
 
@@ -16,6 +18,26 @@ Windows peut afficher « Windows a protégé votre ordinateur », parce que le p
 signature payante : cliquez sur **Informations complémentaires**, puis **Exécuter quand même**.
 
 Pour le retirer : Paramètres ▸ Applications installées ▸ Typage. Les réglages et les PDF restent.
+
+### Mac (macOS 11 ou plus récent, puces Apple et Intel)
+
+Téléchargez **[Typage-macOS.dmg](https://github.com/amaurywailliez2005/typage/releases/latest/download/Typage-macOS.dmg)**, ouvrez-le et glissez Typage dans **Applications**.
+
+Au premier lancement, macOS refuse d'ouvrir Typage, parce qu'il n'a pas de signature Apple payante.
+Fermez le message, puis allez dans **Réglages Système ▸ Confidentialité et sécurité** et cliquez sur
+**Ouvrir quand même**. C'est à faire une seule fois.
+
+### Linux (64 bits, Intel ou AMD)
+
+- Ubuntu 22.04, Debian 12, Mint 21 ou plus récents : **[Typage-Linux.deb](https://github.com/amaurywailliez2005/typage/releases/latest/download/Typage-Linux.deb)**,
+  à ouvrir avec le gestionnaire de logiciels ou `sudo apt install ./Typage-Linux.deb`.
+- Autres distributions : **[Typage-Linux.AppImage](https://github.com/amaurywailliez2005/typage/releases/latest/download/Typage-Linux.AppImage)**. Rendez le fichier
+  exécutable (clic droit ▸ Propriétés), puis ouvrez-le.
+
+Sur Mac et Linux, Typage annonce les nouvelles versions et ouvre la page de téléchargement ; il ne
+les installe pas lui-même comme sur Windows. Ces deux versions n'ont été essayées que sur les
+machines de GitHub : signalez ce qui ne va pas dans les
+[Issues](https://github.com/amaurywailliez2005/typage/issues).
 
 ## D'où vient le code
 
@@ -139,7 +161,7 @@ l'installer. Rien n'est installé sans accord, et les modifications non enregist
 
 1. Envoyer le travail sur GitHub, puis poser une étiquette : `git tag v1.1.0` et
    `git push origin v1.1.0`.
-2. GitHub construit `Typage-Setup.exe` (une à deux heures) et prépare une version « brouillon ».
+2. GitHub construit Typage pour Windows, Mac et Linux (une à deux heures) et prépare une version « brouillon ».
 3. Relire le brouillon sur la page des versions, écrire les nouveautés, cliquer sur **Publish release**.
 
 Sur l'ordinateur, sans GitHub : `.\outils\version.ps1 1.1.0`, puis `.\outils\construire.ps1 -Final`,
