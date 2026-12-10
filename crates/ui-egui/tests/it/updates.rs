@@ -19,7 +19,7 @@ fn newer() -> Release {
         tag: "v99.0.0".into(),
         version: parse_version("99.0.0"),
         notes: "Nouveaux guides".into(),
-        html_url: "https://github.com/amaurywailliez2005/Typage/releases/tag/v99.0.0".into(),
+        html_url: "https://github.com/amaurywailliez2005/typage/releases/tag/v99.0.0".into(),
         assets: vec![Asset { name: SETUP.into(), ..Default::default() }],
         ..Default::default()
     }

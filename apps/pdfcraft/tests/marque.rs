@@ -77,7 +77,7 @@ fn the_name_shown_is_typage() {
 fn updates_come_only_from_typage() {
     // PDFCraft's releases would replace Typage: the updater names Typage's repository and no other.
     use pdfcraft_ui_egui::updates::{RELEASES_PAGE, REPO};
-    assert!(REPO.ends_with("/Typage"));
+    assert!(REPO.ends_with("/typage"));
     assert_eq!(RELEASES_PAGE, format!("https://github.com/{REPO}/releases"));
     let updates = std::fs::read_to_string(root().join("crates/ui-egui/src/platform/updates.rs")).unwrap();
     assert!(!updates.contains("storytold"));

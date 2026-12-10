@@ -21,10 +21,11 @@ use crate::{
     widgets,
 };
 
-/// The GitHub repository Typage is published from.
-pub const REPO: &str = "amaurywailliez2005/Typage";
+/// The GitHub repository Typage is published from, with the capitals GitHub gives it: a release's
+/// download links must match it letter for letter.
+pub const REPO: &str = "amaurywailliez2005/typage";
 /// Where every Typage release is listed.
-pub const RELEASES_PAGE: &str = "https://github.com/amaurywailliez2005/Typage/releases";
+pub const RELEASES_PAGE: &str = "https://github.com/amaurywailliez2005/typage/releases";
 /// The installer's name in every release (`packaging/windows/typage.nsi`).
 pub const SETUP: &str = "Typage-Setup.exe";
 /// Written beside the program by the installer: only such a copy can update itself.

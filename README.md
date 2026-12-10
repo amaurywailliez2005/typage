@@ -9,7 +9,7 @@ Annotations en <b>Typst</b> : formules, tableaux, encadrés, dessinés en vector
 ## Installer
 
 Windows 10 ou 11, 64 bits : téléchargez
-**[Typage-Setup.exe](https://github.com/amaurywailliez2005/Typage/releases/latest/download/Typage-Setup.exe)**
+**[Typage-Setup.exe](https://github.com/amaurywailliez2005/typage/releases/latest/download/Typage-Setup.exe)**
 et ouvrez-le. Aucun droit d'administrateur n'est nécessaire.
 
 Windows peut afficher « Windows a protégé votre ordinateur », parce que le programme n'a pas de
@@ -134,7 +134,7 @@ un disque externe.
 ## Publier une nouvelle version
 
 Les Typage installés regardent au démarrage s'il existe une version plus récente dans les
-[versions publiées](https://github.com/amaurywailliez2005/Typage/releases), et proposent de
+[versions publiées](https://github.com/amaurywailliez2005/typage/releases), et proposent de
 l'installer. Rien n'est installé sans accord, et les modifications non enregistrées sont demandées avant.
 
 1. Envoyer le travail sur GitHub, puis poser une étiquette : `git tag v1.1.0` et
