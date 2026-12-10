@@ -111,12 +111,19 @@ fn remote_document_paths_to_other_computers_and_devices_are_refused() {
 }
 
 #[test]
-fn urls_follow_the_artcraft_scheme() {
-    assert_eq!(super::APP_PAGE, format!("{}/apps/{}", super::WEBSITE, super::APP));
-    assert_eq!(super::GITHUB, format!("https://github.com/storytold/{}", super::APP));
+fn pdf_best_links_only_name_the_original_source() {
+    // Typage keeps one link, to the project it is built from; no ArtCraft site or Discord.
+    assert_eq!(super::GITHUB, "https://github.com/storytold/pdfcraft");
+    assert_eq!(super::LINKS.len(), 1);
     for l in super::LINKS {
         assert!(l.url.starts_with("https://"), "{}", l.url);
         assert!(crate::commands::command(l.command).is_some(), "{} is a registered command", l.command);
+        for bad in ["artcraft", "discord"] {
+            assert!(!l.url.to_lowercase().contains(bad) && !l.label.to_lowercase().contains(bad), "{l:?}");
+        }
+    }
+    for gone in ["help.discord", "help.website", "help.app_page"] {
+        assert!(crate::commands::command(gone).is_none(), "{gone} is not a command any more");
     }
 }
 

@@ -27,6 +27,8 @@ pub enum FilePurpose {
     CreateMultipleSeparate,
     /// Find text and redact ▸ Import list: a text file with one word or phrase per line.
     RedactWords,
+    /// Typage: open a PDF beside the current one (split view).
+    Beside,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -172,7 +174,7 @@ impl Default for SplitDraft {
     }
 }
 
-/// Acrobat's Split by: number of pages, file size, top-level bookmarks (and PdfCraft's
+/// Acrobat's Split by: number of pages, file size, top-level bookmarks (and Typage's
 /// before-selected-pages).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SplitMode {
@@ -389,6 +391,12 @@ impl PdfCraftApp {
     /// Read the picked files and use them.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn use_paths(&mut self, purpose: FilePurpose, paths: &[std::path::PathBuf]) {
+        if purpose == FilePurpose::Beside {
+            if let Some(path) = paths.first() {
+                self.open_beside(&path.to_string_lossy());
+            }
+            return;
+        }
         if purpose == FilePurpose::CreateMultiple {
             // Each file is read when its turn comes, so the selection's bytes are not all held at once.
             if !paths.is_empty() {
@@ -582,6 +590,17 @@ impl PdfCraftApp {
                 {
                     ed.fonts = crate::edit_text_ui::install_source_fonts(&ctx, doc, page);
                     self.views[index].line_editor = Some(ed);
+                }
+            }
+            FilePurpose::Beside => {
+                let Some((name, bytes)) = files.into_iter().next() else { return };
+                match self.open_bytes(&name, None, bytes) {
+                    Ok(_) => {
+                        if let Some(i) = self.active {
+                            self.show_beside(i);
+                        }
+                    }
+                    Err(e) => self.notify_error(e),
                 }
             }
             FilePurpose::Combine => self.stage_combine(files),

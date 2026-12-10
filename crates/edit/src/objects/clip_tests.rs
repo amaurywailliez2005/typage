@@ -3,6 +3,7 @@ use std::sync::Arc;
 use pdfcraft_cos::{Document, SaveOptions, write_incremental};
 
 use super::*;
+use crate::{delete_shapes, move_objects};
 
 /// A document of `objs` (object 1 the catalog), numbered in order.
 fn pdf(objs: &[String]) -> Document {
@@ -225,4 +226,48 @@ fn copying_and_pasting_refuse_what_they_cannot_do_and_change_nothing() {
     assert_eq!(ops.iter().filter(|o| o.is("BT")).count(), ops.iter().filter(|o| o.is("ET")).count());
     let mut work = stray.clone();
     paste_objects(&mut work, 1, &copied, [0.0, 0.0]).unwrap();
+}
+
+/// Typage: a filled shape the page draws (SOURCE's red box) is listed, moved and deleted like
+/// the other objects; the clip before it (`re W n`) is not a shape. Checked on the drawn page.
+#[test]
+fn a_page_s_own_shapes_are_listed_moved_and_deleted() {
+    let doc = two_pages(SOURCE, "");
+    let shapes: Vec<_> = editable_objects(&doc, 0).unwrap().into_iter().filter(|o| o.target.kind == ObjectKind::Shape).collect();
+    assert_eq!(shapes.len(), 1, "the red box, not the clip: {shapes:?}");
+    let red = shapes[0].clone();
+    // Under the page's `10 10 cm`.
+    assert!((red.rect[0] - 160.0).abs() < 0.01 && (red.rect[3] - 280.0).abs() < 0.01, "{:?}", red.rect);
+    let before = render(&doc, 0);
+    let inside = [red.rect[0] + 10.0, red.rect[1] + 10.0, red.rect[0] + 40.0, red.rect[1] + 30.0];
+    // Half-opaque (SOURCE's /GS0): pink on white, red well above green and blue.
+    let is_red = |px: &[u8]| px.chunks(4).all(|p| p[0] > 200 && p[1] < p[0] - 60 && p[2] < p[0] - 60);
+    assert!(is_red(&pixels(&before, inside, [0.0, 0.0])));
+
+    let mut moved = doc.clone();
+    move_objects(&mut moved, 0, &[red.target], [-120.0, -60.0]).unwrap();
+    let after = render(&moved, 0);
+    assert!(!is_red(&pixels(&after, inside, [0.0, 0.0])), "it left its place");
+    // (Where it went, a word of the page shows over its lower part: its top corner is checked.)
+    let corner = [inside[0], inside[3] - 6.0, inside[0] + 6.0, inside[3]];
+    assert!(is_red(&pixels(&after, corner, [-120.0, -60.0])), "and shows where it went");
+    let left = editable_objects(&moved, 0).unwrap();
+    assert!(left.iter().any(|o| o.target.kind == ObjectKind::Shape && (o.rect[0] - 40.0).abs() < 0.01), "listed where it went: {left:?}");
+    // The paragraph it was drawn with stays where it was.
+    let text = |d: &Document| editable_objects(d, 0).unwrap().into_iter().filter(|o| o.target.kind == ObjectKind::Text).map(|o| o.rect).collect::<Vec<_>>();
+    assert_eq!(text(&moved), text(&doc));
+
+    let mut deleted = doc.clone();
+    delete_shapes(&mut deleted, 0, &[red.target.index]).unwrap();
+    assert!(!is_red(&pixels(&render(&deleted, 0), inside, [0.0, 0.0])), "gone");
+    assert!(editable_objects(&deleted, 0).unwrap().iter().all(|o| o.target.kind != ObjectKind::Shape));
+    assert_eq!(text(&deleted), text(&doc), "the text stays");
+    // A stale index changes nothing.
+    let mut stale = doc.clone();
+    assert!(delete_shapes(&mut stale, 0, &[5]).is_err());
+    assert_eq!(editable_objects(&stale, 0).unwrap(), editable_objects(&doc, 0).unwrap());
+
+    // Copied with the rest, it draws the same red box.
+    let copy = copy_objects(&doc, 0, &[red.target]).unwrap();
+    assert!(String::from_utf8_lossy(&copy.content).contains("re"), "the box's path is in the copy");
 }

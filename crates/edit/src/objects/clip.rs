@@ -72,6 +72,11 @@ pub fn copy_objects(doc: &Document, page: usize, targets: &[ObjectTarget]) -> Re
     let ops = pieces.parse().ops;
     let mut keep = crate::text::paragraph_ops(doc, page, &indexes(ObjectKind::Text), false)?;
     keep.extend(crate::images::image_ops(doc, page, &indexes(ObjectKind::Image))?);
+    // Typage: a shape is copied by its painting operator; `replay` brings its path along.
+    let shapes = crate::images::page_shapes(doc, page)?;
+    for i in indexes(ObjectKind::Shape) {
+        keep.insert(shapes.get(i).ok_or_else(|| EditError::Invalid("a selected shape no longer exists; select the objects again".into()))?.paint);
+    }
     // Added content owns its stream: everything that stream paints is the item.
     let added: Vec<_> = crate::list_added(doc).into_iter().filter(|a| a.page == page).collect();
     let owned = indexes(ObjectKind::Added)

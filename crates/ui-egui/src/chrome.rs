@@ -32,7 +32,7 @@ const TAB_HEIGHT: f32 = 30.0;
 const STRIP_BUTTON: f32 = 28.0;
 
 /// Whether AppKit lays the traffic lights out from the right end of the title bar, or `None` when
-/// no window can say yet. It does when the system language is right-to-left, whatever PdfCraft's
+/// no window can say yet. It does when the system language is right-to-left, whatever Typage's
 /// own interface language is, so the window is asked rather than the interface language
 /// (Apple: `NSWindow.windowTitlebarLayoutDirection`, for apps with controls under the title bar).
 #[cfg(target_os = "macos")]
@@ -108,19 +108,22 @@ pub fn tab_strip(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                     app.active = None;
                     app.combine_tab.focused = false;
                 }
-                // Reserve the three icon buttons, Discord and their gaps outside the scrolling tabs.
+                // Reserve the four icon buttons, Discord and their gaps outside the scrolling tabs.
                 let controls_width = ui.fonts_mut(|f| f.layout_no_wrap("Discord".into(), theme::medium(13.0), t.text).size().x)
-                    + 3.0 * button
-                    + 54.0
+                    + 4.0 * button
+                    + 58.0
                     + window_controls::width(&controls.right);
                 // Open stays in sight after the tabs: its icon, text and padding, and the gaps around it.
                 let open_width = ui.fonts_mut(|f| f.layout_no_wrap(tl!("Open").into(), theme::medium(13.0), t.text).size().x) + 38.0 + 12.0;
+                let line = if app.panes.split.is_some() { TAB_GROUP_LINE + ui.spacing().item_spacing.x } else { 0.0 };
                 let mut tabs_width = (ui.available_width() - controls_width - open_width).max(0.0);
                 // Tabs shrink to share the strip (names end in "…") and scroll only once they reach
                 // their narrowest; then arrows either side say so and step through them.
                 let mut natural: Vec<f32> = Vec::with_capacity(app.views.len() + 1);
-                // (The main pane's tabs: split view's second pane has a strip of its own.)
-                for i in app.tabs_in(Place::Main) {
+                // Split view: the second pane's tabs come after the main one's, past a thin line.
+                let split = app.panes.split.is_some();
+                let places: &[Place] = if split { &[Place::Main, Place::Second] } else { &[Place::Main] };
+                for i in places.iter().flat_map(|&p| app.tabs_in(p)) {
                     if let Some(name) = crate::canvas::tab_label(app, i) {
                         natural.push(tab_natural_width(ui, &t, &name));
                     }
@@ -129,11 +132,11 @@ pub fn tab_strip(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                     natural.push(tab_natural_width(ui, &t, tl!("Combine files")));
                 }
                 let gap = ui.spacing().item_spacing.x;
-                let overflow = tabs_overflow(&natural, tabs_width, gap, TAB_MIN_WIDTH);
+                let overflow = tabs_overflow(&natural, tabs_width - line, gap, TAB_MIN_WIDTH);
                 if overflow {
                     tabs_width = (tabs_width - 2.0 * (TAB_ARROW + gap)).max(0.0);
                 }
-                let cap = tab_cap(&natural, tabs_width, gap, TAB_MIN_WIDTH);
+                let cap = tab_cap(&natural, (tabs_width - line).max(0.0), gap, TAB_MIN_WIDTH);
                 // Where the tabs were scrolled to last frame, and how far they can go.
                 let scroll_id = ui.scope_id().with("tab_scroll");
                 let (offset, max_offset) = ui.data(|d| d.get_temp::<(f32, f32)>(scroll_id)).unwrap_or((0.0, 0.0));
@@ -175,15 +178,22 @@ pub fn tab_strip(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                         ui.horizontal_centered(|ui| {
                             // Each document tab's index and rect, and the one being dragged
                             // (with whether it was just released).
-                            let mut slots = Vec::with_capacity(app.views.len());
+                            let mut main_slots = Vec::with_capacity(app.views.len());
+                            let mut second_slots = Vec::new();
                             let mut dragged = None;
                             // Mirrored, the tabs read from the right: the first is beside Home.
-                            let mut order = app.tabs_in(Place::Main);
+                            let mut order: Vec<(Place, usize)> = places.iter().flat_map(|&p| app.tabs_in(p).into_iter().map(move |i| (p, i))).collect();
+                            let active_place = app.active.and_then(|i| app.place_of(i));
+                            let mut last = None;
                             if mirrored {
                                 order.reverse();
                                 combine_tab(app, ui, &t, cap, tab_h, changed);
                             }
-                            for i in order {
+                            for (place, i) in order {
+                                if last.replace(place).is_some_and(|p| p != place) {
+                                    let (rect, _) = ui.allocate_exact_size(vec2(TAB_GROUP_LINE, tab_h), Sense::hover());
+                                    ui.painter().vline(rect.center().x, rect.y_range().shrink(6.0), Stroke::new(1.0, t.text_faint));
+                                }
                                 let Some(doc) = app.session.get(app.views[i].id) else { continue };
                                 let Some(name) = crate::canvas::tab_label(app, i) else { continue };
                                 let dirty = doc.dirty;
@@ -192,13 +202,19 @@ pub fn tab_strip(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                                 let response = tab(
                                     ui,
                                     TabSpec {
-                                        id: ui.scope_id().with(("document-tab", app.views[i].id)),
+                                        // (A document in both panes has a tab in each.)
+                                        id: match place {
+                                            Place::Main => ui.scope_id().with(("document-tab", app.views[i].id)),
+                                            Place::Second => ui.scope_id().with(("pane-tab", app.views[i].view_key())),
+                                        },
                                         theme: &t,
-                                        icon: "file-text",
+                                        // Its icon tells the second pane's tab too, not its colour alone.
+                                        icon: if place == Place::Second { "panel-right" } else { "file-text" },
+                                        mark: split.then(|| crate::panes::mark(&t, place, active_place == Some(place))),
                                         name: &name,
                                         file,
                                         dirty,
-                                        active: app.pane_front(Place::Main) == Some(i),
+                                        active: app.pane_front(place) == Some(i),
                                         index: i,
                                         cap,
                                         height: tab_h,
@@ -206,9 +222,9 @@ pub fn tab_strip(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                                     },
                                     &mut close,
                                 );
-                                slots.push((i, response.rect));
+                                if place == Place::Second { &mut second_slots } else { &mut main_slots }.push((i, response.rect));
                                 if response.dragged() || response.drag_stopped() {
-                                    dragged = Some((i, response.drag_stopped()));
+                                    dragged = Some((place, (i, response.drag_stopped())));
                                 }
                                 if changed && app.active == Some(i) && !app.combine_showing() {
                                     response.scroll_to_me(Some(Align::Center));
@@ -220,6 +236,7 @@ pub fn tab_strip(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                                 }
                                 if response.clicked() {
                                     app.active = Some(i);
+                                    app.combine_tab.focused = false;
                                 }
                                 // A middle click closes the tab, as in Acrobat and browsers (#1853);
                                 // unsaved changes ask first, as the close button does.
@@ -227,7 +244,12 @@ pub fn tab_strip(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                                     close = Some(i);
                                 }
                             }
-                            drag_x = tab_drag(app, ui, &slots, dragged, Place::Main, close.is_some() || action.is_some(), mirrored);
+                            let along = |slots: &[(usize, Rect)]| slots.iter().map(|(_, r)| *r).reduce(|a, b| a | b).map(|r| r.x_range());
+                            app.panes.tab_groups = along(&main_slots).zip(along(&second_slots));
+                            if let Some((place, dragged)) = dragged {
+                                let slots = if place == Place::Second { &second_slots } else { &main_slots };
+                                drag_x = tab_drag(app, ui, slots, Some(dragged), place, close.is_some() || action.is_some(), mirrored);
+                            }
                             if let Some(i) = close
                                 && let Some(view) = app.views.get(i)
                             {
@@ -267,7 +289,7 @@ pub fn tab_strip(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                 if mirrored {
                     // egui scrolls only content that runs left to right, so mirrored the tabs sit in
                     // a box that runs that way, exactly as wide as they are, beside Home.
-                    let width = tabs_shown_width(&natural, cap, gap).min(tabs_width);
+                    let width = (tabs_shown_width(&natural, cap, gap) + line).min(tabs_width);
                     ui.allocate_ui_with_layout(vec2(width, ui.available_height()), Layout::left_to_right(Align::Center), show_tabs);
                 } else {
                     ui.scope(show_tabs);
@@ -326,9 +348,9 @@ pub fn tab_strip(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                     if icons::button(ui, "circle-help", button, false, tl!("Keyboard shortcuts")).clicked() {
                         app.dialog = Some(Dialog::Shortcuts);
                     }
-                    // One click to the community, from anywhere in the app.
-                    if widgets::ghost_button_sized(ui, "messages-square", "Discord", tab_h).on_hover_text(pdfcraft_engine::links::DISCORD).clicked() {
-                        app.execute("help.discord");
+                    if !app.views.is_empty() {
+                        let split = icons::button(ui, "columns-2", button, app.panes.split.is_some(), tl!("Two PDFs side by side"));
+                        egui::Popup::menu(&split).show(|ui| beside_menu(app, ui));
                     }
                 });
             });
@@ -348,6 +370,7 @@ fn combine_tab(app: &mut PdfCraftApp, ui: &mut egui::Ui, t: &Tokens, cap: Option
             id: ui.scope_id().with("combine-tab"),
             theme: t,
             icon: "files",
+            mark: None,
             name: tl!("Combine files"),
             file: None,
             dirty: false,
@@ -368,6 +391,52 @@ fn combine_tab(app: &mut PdfCraftApp, ui: &mut egui::Ui, t: &Tokens, cap: Option
     // A middle click closes it too, as it does a document tab (#1853).
     if close.is_some() || response.middle_clicked() {
         app.close_combine_tab();
+    }
+}
+
+/// Typage: the title bar's split view button: which document goes beside the one shown, and,
+/// while split, how the two lie and back to one.
+fn beside_menu(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+    let front = app.pane_front(Place::Main).or_else(|| app.tabs_in(Place::Main).first().copied());
+    let others: Vec<(usize, String)> =
+        app.tabs_in(Place::Main).into_iter().filter(|i| Some(*i) != front).filter_map(|i| Some((i, crate::canvas::tab_label(app, i)?))).collect();
+    if !others.is_empty() {
+        ui.label(egui::RichText::new(tl!("Show beside the current PDF:")).small().weak());
+        for (i, name) in others {
+            if ui.button(tab_name(&name)).clicked() {
+                // From Home, the document beside which it goes comes back first.
+                app.active = front;
+                app.show_beside(i);
+                ui.close();
+            }
+        }
+        ui.separator();
+    }
+    if ui.button(tl!("Open another PDF beside…")).clicked() {
+        app.pick_files(crate::files::FilePurpose::Beside, false);
+        ui.close();
+    }
+    match app.panes.split {
+        None => {
+            if ui.add_enabled(app.active.is_some(), egui::Button::new(tl!("The same PDF twice"))).clicked() {
+                app.execute("view.split");
+                ui.close();
+            }
+        }
+        Some(split) => {
+            ui.separator();
+            let label = if split.down { tl!("Put them side by side") } else { tl!("Put one above the other") };
+            if ui.button(label).clicked() {
+                if let Some(s) = app.panes.split.as_mut() {
+                    s.down = !split.down;
+                }
+                ui.close();
+            }
+            if ui.button(tl!("Back to a single view")).clicked() {
+                app.execute("view.split");
+                ui.close();
+            }
+        }
     }
 }
 
@@ -468,73 +537,12 @@ fn tab_drag(
     }
 }
 
-/// The tab strip of split view's second pane, in `strip`: its tabs share the width (no scrolling),
-/// and are clicked, closed, moved along and dragged to the other pane as in the main strip.
-pub(crate) fn pane_tab_strip(app: &mut PdfCraftApp, ui: &mut egui::Ui, strip: Rect, place: Place) {
-    let t = Tokens::get(ui.ctx());
-    ui.painter().rect_filled(strip, 0.0, t.titlebar);
-    ui.painter().hline(strip.x_range(), strip.bottom() - 0.5, Stroke::new(1.0, t.divider));
-    let tabs = app.tabs_in(place);
-    let front = app.pane_front(place);
-    let inner = Rect::from_min_max(strip.min + vec2(6.0, 2.0), strip.max - vec2(6.0, 0.0));
-    let mut row = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Max)).id_salt(("tab-row", place)));
-    row.spacing_mut().item_spacing.x = 4.0;
-    let natural: Vec<f32> = tabs.iter().filter_map(|&i| crate::canvas::tab_label(app, i)).map(|name| tab_natural_width(&row, &t, &name)).collect();
-    let cap = tab_cap(&natural, row.available_width(), 4.0, TAB_MIN_WIDTH);
-    let mut close = None;
-    let mut action = None;
-    let mut slots = Vec::with_capacity(tabs.len());
-    let mut dragged = None;
-    for &i in &tabs {
-        let Some(view) = app.views.get(i) else { continue };
-        let Some(doc) = app.session.get(view.id) else { continue };
-        let Some(name) = crate::canvas::tab_label(app, i) else { continue };
-        let dirty = doc.dirty;
-        let file = (name != doc.name).then(|| doc.name.clone());
-        let id = row.scope_id().with(("pane-tab", view.view_key()));
-        let spec = TabSpec {
-            id,
-            theme: &t,
-            icon: "file-text",
-            name: &name,
-            file: file.as_deref(),
-            dirty,
-            active: front == Some(i),
-            index: i,
-            cap,
-            height: inner.height(),
-            draggable: true,
-        };
-        let response = tab(&mut row, spec, &mut close);
-        slots.push((i, response.rect));
-        if response.dragged() || response.drag_stopped() {
-            dragged = Some((i, response.drag_stopped()));
-        }
-        response.context_menu(|ui| tab_menu(app, ui, i, &mut action));
-        if response.clicked() {
-            app.active = Some(i);
-            app.combine_tab.focused = false;
-        }
-        // A middle click closes the tab, as in the main strip (#1853).
-        if response.middle_clicked() {
-            close = Some(i);
-        }
-    }
-    tab_drag(app, &row, &slots, dragged, place, close.is_some() || action.is_some(), false);
-    if let Some(i) = close
-        && let Some(view) = app.views.get(i)
-    {
-        action.get_or_insert(Action::Close(view.view_key()));
-    }
-    if let Some(action) = action {
-        app.tab_action(action);
-    }
-}
-
 /// A tab's chrome around its name: the icon on the left, the close button on the right.
 const TAB_CHROME: f32 = 64.0;
 /// The narrowest a tab shrinks to before the strip scrolls: room for most of a name.
 const TAB_MIN_WIDTH: f32 = 180.0;
+/// The thin line between the two panes' tabs in split view, with the room around it.
+const TAB_GROUP_LINE: f32 = 9.0;
 /// The arrows either side of tabs that don't fit.
 const TAB_ARROW: f32 = 24.0;
 
@@ -639,6 +647,8 @@ struct TabSpec<'a> {
     id: egui::Id,
     theme: &'a Tokens,
     icon: &'a str,
+    /// Split view: the colour of the pane the tab shows in (`crate::panes::mark`).
+    mark: Option<Color32>,
     name: &'a str,
     file: Option<&'a str>,
     dirty: bool,
@@ -650,7 +660,7 @@ struct TabSpec<'a> {
 }
 
 fn tab(ui: &mut egui::Ui, spec: TabSpec<'_>, close: &mut Option<usize>) -> egui::Response {
-    let TabSpec { id, theme: t, icon, name, file, dirty, active, index, cap, height, draggable } = spec;
+    let TabSpec { id, theme: t, icon, mark, name, file, dirty, active, index, cap, height, draggable } = spec;
     let font = theme::regular(13.0);
     let mut label = tab_name(name);
     // A shrunk tab shows as much of its name as fits (the tooltip has all of it).
@@ -676,15 +686,24 @@ fn tab(ui: &mut egui::Ui, spec: TabSpec<'_>, close: &mut Option<usize>) -> egui:
         } else {
             press.fill(Color32::TRANSPARENT, t.hover, t.pressed)
         };
-        if bg.a() > 0 {
-            ui.painter().rect_filled(rect, CornerRadius { nw: 7, ne: 7, sw: 0, se: 0 }, bg);
+        let round = CornerRadius { nw: 7, ne: 7, sw: 0, se: 0 };
+        match mark {
+            // Split view: the tab a pane shows is topped with the pane's colour and washed with it.
+            Some(mark) if active => {
+                ui.painter().rect_filled(rect, round, mark);
+                ui.painter().rect_filled(rect.with_min_y(rect.top() + 3.0), round, bg.lerp_to_gamma(mark, 0.2));
+            }
+            _ if bg.a() > 0 => {
+                ui.painter().rect_filled(rect, round, bg);
+            }
+            _ => {}
         }
         icons::paint(
             ui,
             Rect::from_min_size(rect.min + vec2(6.0, (height - 16.0) / 2.0), vec2(16.0, 16.0)),
             icon,
             15.0,
-            if active { t.accent } else { t.text_muted },
+            mark.unwrap_or(if active { t.accent } else { t.text_muted }),
         );
         ui.painter().galley(rect.min + vec2(28.0, (rect.height() - label_galley.size().y) / 2.0), label_galley.clone(), label_color);
     });
@@ -833,6 +852,7 @@ pub fn right_rail(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     let Some(doc) = app.session.get(id) else { return };
     let has_signatures = doc.is_signed();
     let has_check = app.a11y.report.as_ref().is_some_and(|(d, _)| *d == id);
+    let has_typst = app.views.get(index).is_some_and(|v| !v.comments.typst_notes.is_empty());
     let (has_comments, has_outline, has_fields, has_layers, has_files) = (
         !doc.info.annotations.is_empty(),
         !doc.info.outline.is_empty(),
@@ -852,6 +872,7 @@ pub fn right_rail(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     let has = |has: bool, label: &'static str| has.then_some(label);
     let mut items = vec![
         item(RightPanel::Comments, "message-square-text", "Comments", has(has_comments, "Has comments")),
+        item(RightPanel::Typst, "superscript", "Typst annotations", has(has_typst, "Has Typst annotations")),
         item(RightPanel::Bookmarks, "bookmark", "Bookmarks", has(has_outline, "Has bookmarks")),
         item(RightPanel::Pages, "files", "Page thumbnails", None),
         item(RightPanel::Fields, "text-cursor-input", "Form fields", has(has_fields, "Has form fields")),
@@ -865,6 +886,8 @@ pub fn right_rail(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     items.push(item(RightPanel::Tags, "tag", "Tags", None));
     let view = &mut app.views[index];
     let mut page_display = None;
+    let is_split = app.panes.split.is_some();
+    let mut split = false;
     let rail = Rail::new(egui::Id::unique("rail"))
         .edge(app.side_panels.rail_edge())
         .width(49.0)
@@ -879,6 +902,8 @@ pub fn right_rail(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                 if icons::button(ui, if right { "panel-left" } else { "panel-right" }, 32.0, false, dock_tip).clicked() {
                     app.side_panels.rail_side = if right { crate::side_panels::ToolsSide::Left } else { crate::side_panels::ToolsSide::Right };
                 }
+                let tip = if is_split { tl!("Back to a single view") } else { tl!("Split the window") };
+                split = icons::button(ui, "columns-2", 32.0, is_split, tip).clicked();
                 // Between rotate and zoom, as in Acrobat. Its command runs once `view` is free.
                 let tip = crate::i18n::fmt(tl!("Page display: {layout}"), &[("layout", tl!(view.layout.label()))]);
                 let resp = icons::button(ui, view.layout.icon(), 32.0, false, &tip);
@@ -1006,6 +1031,9 @@ pub fn right_rail(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     }
     if let Some(id) = page_display {
         app.execute(id);
+    }
+    if split {
+        app.split_in_one_click();
     }
 }
 

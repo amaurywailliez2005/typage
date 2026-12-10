@@ -13,6 +13,45 @@ const EDIT_CONTENT_SHOWN: usize = 5;
 /// Other options: the tools Acrobat's Edit panel links to.
 const EDIT_OTHER_TOOLS: [&str; 3] = ["combine", "redact", "form"];
 
+/// Typage: what Edit a PDF selects (text only, images only, or everything, lines and
+/// backgrounds included), and Select all on the page shown, with that choice.
+fn select_section(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+    use crate::tools::object_ui::ObjectFilter;
+    let Some((i, id)) = app.active_ids() else { return };
+    let current = app.views[i].objects.filter();
+    let mut chosen = current;
+    let mut all = false;
+    ui.horizontal_wrapped(|ui| {
+        let l = ui.label(tl!("Select:"));
+        let name = ObjectFilter::CHOICES.iter().find(|(f, _)| *f == current).map_or("", |(_, n)| n);
+        craft_ui::ComboBox::from_id_salt("edit-select-filter")
+            .selected_text(tl!(name))
+            .width(190.0)
+            .show_ui(ui, |ui| {
+                for (filter, label) in ObjectFilter::CHOICES {
+                    ui.selectable_value(&mut chosen, filter, tl!(label));
+                }
+            })
+            .response
+            .labelled_by(l.id);
+        let can = app.session.get(id).is_some_and(pdfcraft_engine::Document::allows_modification);
+        all = ui
+            .add_enabled(can, egui::Button::new(tl!("Select all")))
+            .on_hover_text(tl!("Select what the choice takes on the page shown; then drag, move with the arrows, copy or delete it"))
+            .clicked();
+    });
+    ui.add_space(6.0);
+    if chosen != current {
+        app.views[i].objects.set_filter(chosen);
+    }
+    if all {
+        app.quick_tool = crate::QuickTool::EditText;
+        if let Some(doc) = app.session.get(id).filter(|d| d.allows_modification()) {
+            crate::tools::object_ui::select_all(&mut app.views[i], doc);
+        }
+    }
+}
+
 /// Edit a PDF, laid out as Acrobat's Edit panel: the title with Preferences and Close; Format text
 /// while text is being edited or added; Modify page as a row of icon buttons and Organize pages;
 /// Add content with the rarer items under More; and Other options, the neighbouring tools.
@@ -52,6 +91,7 @@ pub(super) fn edit_panel(app: &mut PdfCraftApp, ui: &mut egui::Ui, t: &Tokens, g
         ui.label(tl!("Drag the selection to move it. Esc clears the selection."));
         ui.add_space(6.0);
     }
+    select_section(app, ui);
     // Format text at the top while text is selected or being added.
     format_section(app, ui, t);
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {

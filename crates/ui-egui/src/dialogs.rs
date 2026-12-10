@@ -87,6 +87,8 @@ struct Pending {
     compare_now: bool,
     images_now: bool,
     stamp_now: bool,
+    typst_now: bool,
+    typst_export: bool,
     alt_now: bool,
     close: bool,
     /// The dialog to switch to, when a widget asked for another one.
@@ -115,6 +117,10 @@ fn dialogs(app: &mut PdfCraftApp, ctx: &egui::Context) {
     remote_link_prompt(app, ctx);
     full_screen_prompt(app, ctx);
     crate::updates::dialog(app, ctx);
+    // Typage: a shortcut waiting for its keys stops waiting when its window closes.
+    if app.dialog != Some(Dialog::Shortcuts) {
+        app.shortcut_recording = None;
+    }
     if app.dialog != Some(Dialog::WordCount) {
         app.word_count_draft.cancel();
     }
@@ -417,6 +423,13 @@ fn dialog_body(ui: &mut egui::Ui, app: &mut PdfCraftApp, dialog: Dialog, req: &m
             req.close = save || cancel;
             return false;
         }
+        Dialog::Typst => {
+            let (validate, cancel, export) = crate::typst_ui::body(ui, app, &t);
+            req.typst_now = validate;
+            req.typst_export = export;
+            req.close = cancel;
+            return false;
+        }
         Dialog::PdfA => {
             req.close = crate::standards_ui::body(ui, app, &t);
             return false;
@@ -527,7 +540,7 @@ fn dialog_body(ui: &mut egui::Ui, app: &mut PdfCraftApp, dialog: Dialog, req: &m
             }
         }
         Dialog::Shortcuts => {
-            if !dialog_shortcuts(ui) {
+            if !dialog_shortcuts(ui, app) {
                 return false;
             }
         }
@@ -1576,7 +1589,7 @@ fn dialog_recovery(ui: &mut egui::Ui, app: &mut PdfCraftApp) -> bool {
         ui.label(egui::RichText::new(tl!("Recover unsaved documents?")).font(theme::semibold(18.0)));
     });
     ui.add_space(6.0);
-    ui.label(tl!("PdfCraft didn't shut down normally. These documents had changes that were autosaved:"));
+    ui.label(tl!("Typage didn't shut down normally. These documents had changes that were autosaved:"));
     ui.add_space(8.0);
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     egui::Grid::new("recoverable").num_columns(2).spacing([18.0, 6.0]).show(ui, |ui| {
@@ -1597,22 +1610,20 @@ fn dialog_recovery(ui: &mut egui::Ui, app: &mut PdfCraftApp) -> bool {
 }
 
 /// `Dialog::Shortcuts` content. Returns `false` when it has its own buttons and no footer is wanted.
-fn dialog_shortcuts(ui: &mut egui::Ui) -> bool {
+fn dialog_shortcuts(ui: &mut egui::Ui, app: &mut PdfCraftApp) -> bool {
     ui.label(egui::RichText::new(tl!("Keyboard shortcuts")).font(theme::semibold(18.0)));
-    ui.add_space(8.0);
+    ui.add_space(4.0);
+    // Typage: every command can be given a key of the person's choice.
+    shortcut_editor(ui, app);
+    ui.add_space(10.0);
+    ui.label(egui::RichText::new(tl!("Keys of the page view (fixed)")).strong());
+    ui.add_space(4.0);
     use crate::commands::{
         ACTUAL_SIZE, COPY, FIND_NEXT, FIND_PREV, FIRST_PAGE, FIT_WIDTH, LAST_PAGE, PAGE_LEVEL, PAGE_NEXT, PAGE_PREV, ROTATE_CCW, ROTATE_CW,
         SELECT_ALL, ZOOM_IN, ZOOM_OUT,
     };
-    // Registered commands first (always in sync with the real bindings), then the
-    // keys the document view handles itself.
-    let mut rows: Vec<(String, String)> = pdfcraft_engine::commands::COMMANDS
-        .iter()
-        .filter_map(|c| {
-            c.shortcut_for(crate::commands::mac_shortcuts(ui.ctx()))
-                .map(|k| (crate::commands::shortcut_label(ui.ctx(), k), tl!(c.label).trim_end_matches('…').to_string()))
-        })
-        .collect();
+    // The keys the document view handles itself.
+    let mut rows: Vec<(String, String)> = Vec::new();
     let key = |s: pdfcraft_engine::commands::Shortcut| crate::commands::shortcut_label(ui.ctx(), s);
     let pair = |a, b| format!("{} / {}", key(a), key(b));
     // Key names, translated where a catalog has them (not scanned as UI literals).
@@ -1648,7 +1659,7 @@ fn dialog_shortcuts(ui: &mut egui::Ui) -> bool {
     ] {
         rows.push((k, v));
     }
-    egui::ScrollArea::vertical().max_height(460.0).show(ui, |ui| {
+    egui::ScrollArea::vertical().max_height(150.0).id_salt("fixed-keys").show(ui, |ui| {
         egui::Grid::new("keys").num_columns(2).spacing([24.0, 6.0]).show(ui, |ui| {
             for (k, v) in &rows {
                 ui.label(egui::RichText::new(k).font(egui::FontId::monospace(12.5)));
@@ -1658,6 +1669,125 @@ fn dialog_shortcuts(ui: &mut egui::Ui) -> bool {
         });
     });
     true
+}
+
+/// Typage: every registered command and its key, each one changeable. Click a key (or "None"),
+/// press the new keys; Escape gives up. A key another command had is taken from it, and said.
+fn shortcut_editor(ui: &mut egui::Ui, app: &mut PdfCraftApp) {
+    use crate::keymap::{Binding, reserved};
+    let t = Tokens::get(ui.ctx());
+    let mac = crate::commands::mac_shortcuts(ui.ctx());
+    ui.label(egui::RichText::new(tl!("Click a shortcut, then press the new keys (Esc to give up). Every function can have one.")).color(t.text_muted));
+    ui.add_space(6.0);
+    // The keys pressed while a command waits for its new ones, before anything else sees them.
+    if let Some(id) = app.shortcut_recording {
+        let mut got = None;
+        // Typage: Ctrl, Shift or Alt pressed one after the other, or let go before the key,
+        // still count: Ctrl, then T, is Ctrl+T.
+        let mut held = app.shortcut_held;
+        ui.input_mut(|i| {
+            held |= i.modifiers;
+            i.events.retain(|e| match e {
+                // Ctrl, Shift, Alt or the Windows key alone arrive as keys of their own: they
+                // only wait for the key they go with.
+                egui::Event::Key { key, pressed: true, modifiers, .. } if modifier_key(*key, mac).is_some() => {
+                    held |= *modifiers | modifier_key(*key, mac).unwrap_or_default();
+                    false
+                }
+                egui::Event::Key { key, pressed: true, modifiers, .. } => {
+                    got.get_or_insert((*key, *modifiers));
+                    false
+                }
+                egui::Event::Key { .. } | egui::Event::Text(_) => false,
+                _ => true,
+            });
+        });
+        app.shortcut_held = held;
+        if let Some((key, modifiers)) = got {
+            let escape = key == egui::Key::Escape && modifiers.is_none();
+            let b = Binding::pressed(key, modifiers | held, mac);
+            app.shortcut_held = egui::Modifiers::NONE;
+            if escape {
+                app.shortcut_recording = None;
+            } else if reserved(b) {
+                app.notify_fmt("{key} can't be a shortcut: it moves around the window or closes it.", &[("key", &b.label(ui.ctx()))]);
+            } else {
+                app.shortcut_recording = None;
+                let mut keymap = (*app.keymap).clone();
+                let taken = keymap.set(id, Some(b), mac);
+                app.keymap = std::sync::Arc::new(keymap);
+                crate::keymap::install(ui.ctx(), &app.keymap);
+                for other in taken {
+                    let name = pdfcraft_engine::commands::command(other).map(|c| tl!(c.label).trim_end_matches('…').to_owned()).unwrap_or_default();
+                    app.notify_fmt("{key} was taken from “{name}”.", &[("key", &b.label(ui.ctx())), ("name", &name)]);
+                }
+            }
+        }
+    }
+    ui.horizontal(|ui| {
+        let l = ui.label(tl!("Search:"));
+        ui.add(egui::TextEdit::singleline(&mut app.shortcut_filter).desired_width(220.0)).labelled_by(l.id);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let changed = pdfcraft_engine::commands::COMMANDS.iter().any(|c| app.keymap.is_changed(c.id));
+            if ui.add_enabled(changed, egui::Button::new(tl!("Restore all defaults"))).clicked() {
+                app.keymap = std::sync::Arc::new(crate::keymap::Keymap::default());
+                app.shortcut_recording = None;
+            }
+        });
+    });
+    ui.add_space(4.0);
+    let filter = app.shortcut_filter.trim().to_lowercase();
+    let mut set: Option<(&'static str, Option<Binding>)> = None;
+    let mut reset: Option<&'static str> = None;
+    egui::ScrollArea::vertical().max_height(320.0).id_salt("chosen-keys").show(ui, |ui| {
+        egui::Grid::new("chosen-keys-grid").num_columns(3).spacing([16.0, 4.0]).striped(true).show(ui, |ui| {
+            for spec in pdfcraft_engine::commands::COMMANDS {
+                if crate::app::commands::SET_ASIDE.contains(&spec.id) {
+                    continue;
+                }
+                let name = tl!(spec.label).trim_end_matches('…').to_owned();
+                if !filter.is_empty() && !name.to_lowercase().contains(&filter) && !spec.label.to_lowercase().contains(&filter) {
+                    continue;
+                }
+                ui.label(&name);
+                let binding = app.keymap.binding(spec, mac);
+                let waiting = app.shortcut_recording == Some(spec.id);
+                let text = if waiting && !app.shortcut_held.is_none() {
+                    format!("{}+…", egui::ModifierNames::NAMES.format(&app.shortcut_held, mac))
+                } else if waiting {
+                    tl!("Press the keys…").to_owned()
+                } else {
+                    binding.map_or_else(|| tl!("None").to_owned(), |b| b.label(ui.ctx()))
+                };
+                let button = egui::Button::new(egui::RichText::new(text).font(egui::FontId::monospace(12.5))).selected(waiting).min_size(egui::vec2(150.0, 0.0));
+                let response = ui.add(button).on_hover_text(tl!("Click, then press the new keys"));
+                if response.clicked() {
+                    app.shortcut_recording = if waiting { None } else { Some(spec.id) };
+                    app.shortcut_held = egui::Modifiers::NONE;
+                }
+                ui.horizontal(|ui| {
+                    if binding.is_some() && ui.small_button(tl!("Remove")).clicked() {
+                        set = Some((spec.id, None));
+                    }
+                    if app.keymap.is_changed(spec.id) && ui.small_button(tl!("Default")).clicked() {
+                        reset = Some(spec.id);
+                    }
+                });
+                ui.end_row();
+            }
+        });
+    });
+    if set.is_some() || reset.is_some() {
+        let mut keymap = (*app.keymap).clone();
+        if let Some((id, b)) = set {
+            keymap.set(id, b, mac);
+        }
+        if let Some(id) = reset {
+            keymap.reset(id, mac);
+        }
+        app.keymap = std::sync::Arc::new(keymap);
+        app.shortcut_recording = None;
+    }
 }
 
 /// `Dialog::About` content. Returns `false` when it has its own buttons and no footer is wanted.
@@ -1681,9 +1811,9 @@ fn dialog_about(ui: &mut egui::Ui, req: &mut Pending) -> bool {
         2 => crate::credits::models_ui(ui),
         _ => {
             ui.horizontal(|ui| {
-                widgets::artcraft_mark(ui, 40.0);
+                widgets::app_mark(ui, 40.0);
                 ui.vertical(|ui| {
-                    ui.label(egui::RichText::new("PdfCraft").font(theme::semibold(20.0)));
+                    ui.label(egui::RichText::new("Typage").font(theme::semibold(20.0)));
                     ui.label(crate::i18n::fmt(tl!("Version {v}"), &[("v", &pdfcraft_engine::build_info::version())]));
                 });
             });
@@ -1697,10 +1827,8 @@ fn dialog_about(ui: &mut egui::Ui, req: &mut Pending) -> bool {
                 .small(),
             );
             ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(tl!("Part of")).color(t.text_muted));
-                widgets::artcraft_logo(ui, 16.0);
-            });
+            // The project Typage is built from, as its licence asks (NOTICE, LICENSE-MIT, LICENSE-APACHE).
+            ui.label(egui::RichText::new(tl!("Based on PDFCraft v0.22.0 (github.com/storytold/pdfcraft), MIT OR Apache-2.0.")).color(t.text_muted));
             ui.add_space(6.0);
             if let Some(cmd) = widgets::community_links(ui) {
                 req.link_command = Some(cmd);
@@ -2206,6 +2334,13 @@ fn finish_edits(app: &mut PdfCraftApp, dialog: Dialog, req: &mut Pending) {
     if req.apply && matches!(dialog, Dialog::Properties(_)) {
         req.close = app.finish_properties();
     }
+    // Typage: the window stays open when the code is refused, so nothing typed is lost.
+    if req.typst_now {
+        req.close = app.typst_validate();
+    }
+    if req.typst_export {
+        app.typst_export();
+    }
 }
 
 /// Closes (or switches) the dialog, then runs what closing it asked for.
@@ -2402,5 +2537,21 @@ mod password_draft_tests {
             assert!(sign.password.is_empty());
             assert_eq!(sign.new_id, crate::sign_ui::NewIdDraft::default());
         }
+    }
+}
+
+/// Typage: the modifier a key is when it is Ctrl, Shift, Alt or the Windows (⌘) key pressed
+/// alone, which egui also reports as a key of its own.
+fn modifier_key(key: egui::Key, mac: bool) -> Option<egui::Modifiers> {
+    use egui::Key;
+    match key {
+        Key::ControlLeft | Key::ControlRight if mac => Some(egui::Modifiers::CTRL),
+        Key::ControlLeft | Key::ControlRight => Some(egui::Modifiers::CTRL | egui::Modifiers::COMMAND),
+        Key::ShiftLeft | Key::ShiftRight => Some(egui::Modifiers::SHIFT),
+        Key::AltLeft | Key::AltRight => Some(egui::Modifiers::ALT),
+        Key::SuperLeft | Key::SuperRight if mac => Some(egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND),
+        // The Windows key is the system's: ignored.
+        Key::SuperLeft | Key::SuperRight => Some(egui::Modifiers::NONE),
+        _ => None,
     }
 }

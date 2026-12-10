@@ -23,6 +23,8 @@ pub enum ObjectKind {
     Added,
     Text,
     Image,
+    /// Typage: a line or filled shape the page draws (a rule, a frame, a background).
+    Shape,
 }
 
 impl ObjectKind {
@@ -31,6 +33,7 @@ impl ObjectKind {
             Self::Added => "added",
             Self::Text => "text",
             Self::Image => "image",
+            Self::Shape => "shape",
         }
     }
 }
@@ -93,6 +96,9 @@ pub fn editable_objects(doc: &Document, page: usize) -> Result<Vec<EditableObjec
             text: None,
         });
     }
+    for (index, shape) in crate::images::selectable_shapes(doc, page, &excluded)? {
+        objects.push(EditableObject { target: ObjectTarget { kind: ObjectKind::Shape, index }, rect: shape.rect, content_type: "shape", text: None });
+    }
     if objects.len() > MAX_PAGE_OBJECTS {
         return Err(EditError::Invalid("this page has too many objects to select together".into()));
     }
@@ -126,12 +132,24 @@ pub fn move_objects(doc: &mut Document, page: usize, targets: &[ObjectTarget], o
     }
     let indexes = |kind| targets.iter().filter(|t| t.kind == kind).map(|t| t.index).collect::<Vec<_>>();
     let mut work = doc.clone();
+    // Shapes first: what the others insert (`q cm … Q`, a crop's `re W n`) is never a shape, so
+    // the indexes of the shapes stay those of the inventory.
+    crate::images::translate_shapes(&mut work, page, &indexes(ObjectKind::Shape), offset)?;
     crate::text::translate_blocks(&mut work, page, &indexes(ObjectKind::Text), offset)?;
     crate::images::translate_images(&mut work, page, &indexes(ObjectKind::Image), offset)?;
     translate_added(&mut work, page, &indexes(ObjectKind::Added), offset)?;
     // Placement operators add to size/depth/work budgets, and moving paragraphs can change
     // their grouping. Keep the resulting inventory usable; refuse before swapping otherwise.
     editable_objects(&work, page)?;
+    *doc = work;
+    Ok(())
+}
+
+/// Typage: delete the shapes (lines, frames, backgrounds) at `indexes` of the page's shape
+/// inventory ([`ObjectKind::Shape`] targets), as one change.
+pub fn delete_shapes(doc: &mut Document, page: usize, indexes: &[usize]) -> Result<(), EditError> {
+    let mut work = doc.clone();
+    crate::images::remove_shapes(&mut work, page, indexes)?;
     *doc = work;
     Ok(())
 }

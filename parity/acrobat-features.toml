@@ -1798,11 +1798,11 @@ title = "Help ▸ Check for updates"
 area = "B"
 tier = "P2"
 milestone = "M3"
-status = "partial"
-commands = ["help.check_updates"]
+status = "planned"
+commands = []
 tools = []
-evidence = ["crates/ui-egui/tests/it/updates.rs::a_newer_release_is_offered_for_download", "crates/ui-egui/tests/it/updates.rs::an_up_to_date_or_failed_check_says_so", "crates/ui-egui/tests/it/updates.rs::the_check_at_start_offers_the_prompt_and_later_dismisses_it", "crates/ui-egui/tests/it/updates.rs::nothing_is_asked_until_the_user_checks", "crates/ui-egui/tests/it/updates.rs::turning_the_check_at_start_on_waits_for_the_next_start", "crates/ui-egui/tests/it/updates.rs::the_preference_keeps_the_check_at_start_from_reaching_the_network", "crates/ui-egui/tests/it/updates.rs::settings_from_the_old_opt_in_leave_the_check_at_start_on"]
-notes = "asks GitHub Releases through craft-update at start (desktop app only) and on request, offers the release page, and updates and restarts in place where the install type allows it; an install waits while documents are unsaved; Preferences ▸ Check for updates when PdfCraft starts (update_check_at_start, on by default) turns the check at start off, leaving only the request from the Help menu; turning it on takes effect at the next start"
+evidence = []
+notes = "Typage: switched off. PDFCraft's check offered PDFCraft releases, which would replace Typage; the code stays (crates/ui-egui/src/platform/updates.rs, UPDATES_ENABLED = false) and crates/ui-egui/tests/it/updates.rs checks that nothing reaches the release source"
 
 [[feature]]
 id = "view.single-key-accelerators"
@@ -4323,6 +4323,18 @@ commands = ["comment.stamp"]
 tools = ["stamp_custom"]
 evidence = ["crates/ui-egui/tests/it/stamps.rs::creating_placing_and_keeping_custom_stamps", "crates/automation/tests/it/automation.rs::stamps_through_tools", "crates/engine/src/tests.rs::explicit_image_stamps_keep_displayed_orientation_on_rotated_pages", "crates/engine/src/tests.rs::pdf_page_stamps_keep_displayed_orientation_on_rotated_pages", "crates/engine/src/tests.rs::pdf_page_stamps_fit_inside_an_explicit_box", "crates/automation/tests/it/automation.rs::custom_stamps_fit_a_pdf_page_inside_a_rect"]
 notes = "Create custom stamp from a PDF page or an image (category and name), kept in the app's settings; placed at natural size (at most 200 pt) keeping its shape; stamp_custom also takes rect, fitting the picture inside the box keeping its shape and centred, so a PDF page (a form XObject, still vector) can be placed at any size such as a full text column (#4077; the UI places by click only, at natural size, then resizes); resizable (appearance redrawn from /PCPicture); delete from the palette. Natural-size and explicit-rectangle images, and PDF-page stamps, read upright on a rotated page (#1398)"
+
+[[feature]]
+id = "comment.typst-annotations"
+title = "Typage: Typst annotations (formulas, tables, ready-made boxes)"
+area = "E"
+tier = "P1"
+milestone = "M5"
+status = "shipped"
+commands = ["comment.typst", "comment.typst_edit", "comment.typst_svg"]
+tools = ["typst_add", "typst_edit", "typst_source", "typst_svg"]
+evidence = ["crates/typst/src/tests.rs::a_formula_becomes_a_one_page_vector_pdf_and_an_svg", "crates/typst/src/tests.rs::nothing_is_downloaded_and_no_file_is_read", "crates/engine/src/typst_tests.rs::a_typst_annotation_is_a_stamp_any_reader_draws_and_keeps_its_code", "crates/engine/src/typst_tests.rs::other_annotations_survive_typst_annotations_and_saves", "crates/ui-egui/src/tools/typst_ui.rs::a_click_validate_and_edit_go_through_the_app", "crates/automation/tests/it/typst_annotations.rs::typst_annotations_are_added_read_edited_and_exported"]
+notes = "Typst 0.15.1 compiled inside the app (bundled fonts, no package, no file read, no network). The drawing is a stamp whose appearance is the vector page Typst made (a form XObject); the code is kept in the annotation under /PdfBestTypst and opens again in the Typst window. Live preview off the UI thread; errors placed at the line of the code. Export as SVG. Moved, resized and deleted like any stamp."
 
 [[feature]]
 id = "comment.stamps-manage"

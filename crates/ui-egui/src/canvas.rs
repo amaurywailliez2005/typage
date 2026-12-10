@@ -683,6 +683,9 @@ pub struct DocView {
     select_anchor: Option<usize>,
     /// An edit requested by the view (organize toolbar, keys), applied by the app this frame.
     pub pending_edit: Option<Edit>,
+    /// Typage: the Typst tool was clicked on this page, at this point (user space): the app
+    /// opens the Typst window for a new annotation there.
+    pub typst_at: Option<(usize, [f64; 2])>,
     /// Edit text: the lines per page (with the document generation they were read at), and the
     /// line being edited.
     pub(crate) edit_lines: HashMap<usize, (u64, Vec<pdfcraft_engine::TextBlock>)>,
@@ -1152,6 +1155,7 @@ impl DocView {
             select_anchor: None,
             organize_range: Default::default(),
             pending_edit: None,
+            typst_at: None,
             edit_lines: HashMap::new(),
             grouped_text_click: None,
             line_editor: None,
@@ -3170,6 +3174,7 @@ fn tool_selects_text(tool: QuickTool, preparing: bool) -> bool {
         | QuickTool::AddText
         | QuickTool::EditText
         | QuickTool::Stamp(_)
+        | QuickTool::Typst
         | QuickTool::CustomStamp(_)
         | QuickTool::Link
         | QuickTool::SignArea { .. }
@@ -3710,6 +3715,7 @@ fn apply_frame_requests(app: &mut PdfCraftApp, index: usize, ui: &mut egui::Ui, 
         generation,
         avail,
     } = requests;
+    app.typst_frame_requests(index);
     if let Some((page, at)) = app.views[index].comments.attach_at.take() {
         app.attach_file_comment(page, at);
     }
@@ -3927,10 +3933,13 @@ fn apply_frame_requests(app: &mut PdfCraftApp, index: usize, ui: &mut egui::Ui, 
     // Read mode hides the tools (#2646), and full screen is the page and nothing else (#1459);
     // the quick tools come back with the window.
     // A document that hides the toolbars (`HideToolbar`) hides this one too.
-    if !app.hotbar_hidden() && !app.views.get(index).is_some_and(|v| v.interface.hidden.toolbar) {
+    // Split view has one toolbar for both panes: placed by hand or docked, it goes anywhere over the two.
+    if app.panes.drawing == app.toolbar_place() && !app.hotbar_hidden() && !app.views.get(index).is_some_and(|v| v.interface.hidden.toolbar) {
         // The page nearest the left edge, whose margin the bar sits in.
         let page_left = app.views[index].screen_rects.iter().map(|(_, r)| r.left()).reduce(f32::min);
-        quick_bar(app, avail, page_left, ui);
+        let by_hand = app.hotbar.placed || app.hotbar.dock.is_some();
+        let area = app.panes.page_rect.filter(|_| by_hand && app.panes.split.is_some()).unwrap_or(avail);
+        quick_bar(app, area, page_left, ui);
     }
     if let Some((source, file, destination)) = remote_open {
         app.open_remote_link(source, file, destination);

@@ -164,7 +164,7 @@ fn edges_are_primary_finite_in_order_and_capped() {
 }
 
 /// The page modules: the per-page chain in `canvas::document_area` and what it calls.
-const PAGE_MODULES: [&str; 38] = [
+const PAGE_MODULES: [&str; 39] = [
     "canvas.rs",
     "canvas/page_input.rs",
     "canvas/area.rs",
@@ -203,6 +203,7 @@ const PAGE_MODULES: [&str; 38] = [
     "canvas/signature_drag.rs",
     "tools/calc_order_ui.rs",
     "tools/stamps_ui.rs",
+    "tools/typst_ui.rs",
 ];
 
 /// What a file that acts on the pages uses: the pointer, a tool's or the comments' page context,
@@ -829,7 +830,8 @@ const RAW_KEY_READS: [&str; 17] = [
 /// a window's or a field's own keys, which `PageKeys` would hide, and the pages' reads that
 /// `PageKeys` can't make (chords that wait for the menu bar instead, Escape ending what the pages
 /// hold, any key stopping a glide, the clipboard's hand-off to text fields): (file, function, why).
-const NOT_PAGE_KEYS: [(&str, &str, &str); 17] = [
+const NOT_PAGE_KEYS: [(&str, &str, &str); 18] = [
+    ("tools/typst_ui.rs", "body", "Ctrl+Enter validates the Typst window, a modal dialog drawn over the pages, not the pages themselves"),
     (
         "app/clipboard.rs",
         "clipboard_keys",

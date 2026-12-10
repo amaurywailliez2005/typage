@@ -1,0 +1,19 @@
+[package]
+name = "pdfcraft-typst"
+description = "Typage: Typst code compiled offline into vector drawings (PDF and SVG) for annotations"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+typst = { workspace = true }
+typst-pdf = { workspace = true }
+typst-layout = { workspace = true }
+typst-svg = { workspace = true }
+typst-assets = { workspace = true }
+
+[dev-dependencies]
+lopdf = { workspace = true }

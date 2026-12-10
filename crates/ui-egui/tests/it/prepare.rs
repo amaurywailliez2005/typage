@@ -245,6 +245,8 @@ fn a_shift_drag_keeps_its_axis_when_it_crosses_the_diagonal() {
     h.drop_at(p);
     h.run_steps(4);
     let name = h.state().views[0].prepare.selected.clone().expect("the placed field is selected").0;
+    // Typage: the magnetic grid would settle the field on its lines; this test measures the drag itself.
+    h.state_mut().views[0].prepare.snap = pdfcraft_ui_egui::prepare::Snap { grid: false, neighbours: false, ..Default::default() };
     let before = rect_of(&h, &name);
     // The default text field is 144 by 22 points with its top-left at the click.
     let c = at(&h, 110.0, 261.0);
@@ -964,6 +966,8 @@ fn tab_badge_tracks_its_widget_during_a_drag() {
     h.run_steps(3);
     assert_eq!(h.state().views[0].prepare.selected.as_ref().map(|selected| (selected.0.as_str(), selected.1)), Some((name.as_str(), widget)));
 
+    // Typage: the magnetic grid would settle the field on its lines; this test measures the drag itself.
+    h.state_mut().views[0].prepare.snap = pdfcraft_ui_egui::prepare::Snap { grid: false, neighbours: false, ..Default::default() };
     let delta = egui::vec2(24.0, 16.0);
     h.hover_at(start);
     h.run_steps(1);
@@ -1044,6 +1048,191 @@ fn aligning_distributing_and_sizing_several_fields() {
     assert!(["b", "c"].iter().all(|n| (rect(&h, n)[2] - rect(&h, n)[0] - 60.0).abs() < 1e-6));
     assert_eq!(h.state().session.get(h.state().views[0].id).unwrap().can_undo(), Some("Match field sizes"));
     assert!(arrange(&form(&h), &a, &[("b".into(), 0)], Arrange::DistributeV).is_none(), "distributing needs three");
+}
+
+/// Typage: fields put at an absolute X or Y line up there, each keeping its size and the
+/// other coordinate, in one undoable step.
+#[test]
+fn placing_fields_at_an_absolute_x_or_y() {
+    use pdfcraft_ui_egui::prepare::{place_at, position_mm};
+    let mut h = harness();
+    for (name, x, y) in [("a", 20.0, 300.0), ("b", 140.0, 250.0)] {
+        h.state_mut().apply_edit(pdfcraft_engine::Edit::AddField {
+            page: 0,
+            rect: [x, y, x + 60.0, y + 20.0],
+            kind: pdfcraft_engine::NewField::Text { multiline: false },
+            name: Some(name.into()),
+        });
+    }
+    h.run_steps(2);
+    let id = h.state().views[0].id;
+    let keys = vec![("a".to_string(), 0), ("b".to_string(), 0)];
+    let pos = |h: &Harness<'static, PdfCraftApp>, k: &(String, usize)| {
+        let d = h.state().session.get(id).unwrap();
+        position_mm(&d.form, &d.info, k).unwrap()
+    };
+    let place = |h: &Harness<'static, PdfCraftApp>, x: Option<f64>, y: Option<f64>| {
+        let d = h.state().session.get(id).unwrap();
+        place_at(&d.form, &d.info, &keys, x, y)
+    };
+    let width = |h: &Harness<'static, PdfCraftApp>, n: &str| {
+        let r = h.state().session.get(id).unwrap().form.iter().find(|f| f.name == n).unwrap().widgets[0].rect;
+        r[2] - r[0]
+    };
+    let e = place(&h, Some(30.0), None).unwrap();
+    h.state_mut().apply_edit(e);
+    let (pa, pb) = (pos(&h, &keys[0]), pos(&h, &keys[1]));
+    assert!((pa[0] - 30.0).abs() < 1e-6 && (pb[0] - 30.0).abs() < 1e-6, "both at X 30 mm: {pa:?} {pb:?}");
+    assert!(pa[1] < pb[1], "Y is untouched: a stays above b");
+    assert!((width(&h, "b") - 60.0).abs() < 1e-6, "the size is kept");
+    let e = place(&h, None, Some(50.0)).unwrap();
+    h.state_mut().apply_edit(e);
+    assert!(keys.iter().all(|k| (pos(&h, k)[1] - 50.0).abs() < 1e-6), "both at Y 50 mm");
+    assert!(place(&h, None, Some(50.0)).is_none(), "nothing to move");
+    h.state_mut().session.undo(id).unwrap();
+    assert!((pos(&h, &keys[0])[1] - 50.0).abs() > 1e-6, "one undo takes the row back");
+}
+
+/// Typage: one gap between fields, one size for all, and a field repeated down the page.
+#[test]
+fn spacing_sizing_and_repeating_fields() {
+    use pdfcraft_ui_egui::prepare::{position_mm, repeat_field, resize_to, size_mm, space_out};
+    let mut h = harness();
+    for (name, x, y) in [("a", 40.0, 600.0), ("b", 60.0, 520.0), ("c", 50.0, 400.0)] {
+        h.state_mut().apply_edit(pdfcraft_engine::Edit::AddField {
+            page: 0,
+            rect: [x, y, x + 80.0, y + 20.0],
+            kind: pdfcraft_engine::NewField::Text { multiline: false },
+            name: Some(name.into()),
+        });
+    }
+    h.run_steps(2);
+    let id = h.state().views[0].id;
+    let keys: Vec<(String, usize)> = ["a", "b", "c"].iter().map(|n| (n.to_string(), 0)).collect();
+    let edit = |h: &mut Harness<'static, PdfCraftApp>, f: &dyn Fn(&pdfcraft_engine::Document) -> Option<pdfcraft_engine::Edit>| {
+        let e = f(h.state().session.get(id).unwrap()).expect("an edit");
+        h.state_mut().apply_edit(e);
+    };
+    let doc = |h: &Harness<'static, PdfCraftApp>| h.state().session.get(id).unwrap().form.as_ref().clone();
+    edit(&mut h, &|d| space_out(&d.form, &keys, 4.0, true));
+    let ys: Vec<[f64; 2]> = keys.iter().map(|k| size_mm(&doc(&h), k).unwrap()).collect();
+    let tops: Vec<f64> = {
+        let d = h.state().session.get(id).unwrap();
+        keys.iter().map(|k| position_mm(&d.form, &d.info, k).unwrap()[1]).collect()
+    };
+    for i in 1..3 {
+        let gap = tops[i] - (tops[i - 1] + ys[i - 1][1]);
+        assert!((gap - 4.0).abs() < 1e-6, "4 mm between each: {tops:?}");
+    }
+    edit(&mut h, &|d| resize_to(&d.form, &keys, Some(50.0), None));
+    assert!(keys.iter().all(|k| (size_mm(&doc(&h), k).unwrap()[0] - 50.0).abs() < 1e-6), "one width for all");
+    let before = doc(&h).len();
+    edit(&mut h, &|d| repeat_field(&d.form, &d.info, &keys[2], 3, 10.0, true));
+    let form = doc(&h);
+    assert_eq!(form.len(), before + 3, "three copies");
+    let c = form.iter().find(|f| f.name == "c").unwrap().widgets[0].rect;
+    let copies: Vec<[f64; 4]> = form.iter().skip(before).map(|f| f.widgets[0].rect).collect();
+    assert!(copies.iter().all(|r| (r[2] - r[0] - (c[2] - c[0])).abs() < 1e-6 && r[3] < c[3]), "same size, below: {copies:?}");
+    assert_eq!(h.state().session.get(id).unwrap().can_undo(), Some("Repeat field"));
+    assert!(
+        h.state().session.get(id).map(|d| repeat_field(&d.form, &d.info, &keys[2], 500, 10.0, true)).unwrap().is_some_and(|e| match e {
+            pdfcraft_engine::Edit::Batch { edits, .. } => edits.len() < 200,
+            _ => false,
+        }),
+        "copies stop at the page's edge"
+    );
+}
+
+/// Typage: fields lined up from the Fields panel come back with Ctrl+Z, whether the value was
+/// applied by its button or typed and confirmed with Enter.
+#[test]
+fn lining_fields_up_from_the_panel_is_undone_with_the_key() {
+    let mut h = harness();
+    for (name, x) in [("a", 20.0), ("b", 120.0)] {
+        h.state_mut().apply_edit(pdfcraft_engine::Edit::AddField {
+            page: 0,
+            rect: [x, 300.0 - x, x + 60.0, 320.0 - x],
+            kind: pdfcraft_engine::NewField::Text { multiline: false },
+            name: Some(name.into()),
+        });
+    }
+    assert!(h.state_mut().execute("form.prepare"));
+    h.state_mut().choose_right_panel(Some(pdfcraft_ui_egui::RightPanel::Fields));
+    {
+        let p = &mut h.state_mut().views[0].prepare;
+        p.selected = Some(("a".into(), 0));
+        p.also = vec![("b".into(), 0)];
+    }
+    h.run_steps(3);
+    let rect = |h: &Harness<'static, PdfCraftApp>| {
+        let d = h.state().session.get(h.state().views[0].id).unwrap();
+        d.form.iter().find(|f| f.name == "b").unwrap().widgets[0].rect
+    };
+    let before = rect(&h);
+    h.get_all_by_label("Align all").next().expect("the X button").click();
+    h.run_steps(3);
+    assert_ne!(rect(&h), before, "b moved under a");
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(3);
+    assert_eq!(rect(&h), before, "Ctrl+Z after the button");
+    // Typed, then Enter.
+    h.get_all_by_label("X").next().expect("the X box").click();
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert_ne!(rect(&h), before, "Enter lines b up");
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(3);
+    assert_eq!(rect(&h), before, "Ctrl+Z after Enter");
+}
+
+/// Typage: fields aligned from the right-click menu come back with Ctrl+Z, all of them.
+#[test]
+fn aligning_from_the_menu_is_undone_with_the_key() {
+    let mut h = harness();
+    for (name, x, y) in [("a", 40.0, 300.0), ("b", 90.0, 250.0), ("c", 70.0, 200.0)] {
+        h.state_mut().apply_edit(pdfcraft_engine::Edit::AddField {
+            page: 0,
+            rect: [x, y, x + 60.0, y + 20.0],
+            kind: pdfcraft_engine::NewField::Text { multiline: false },
+            name: Some(name.into()),
+        });
+    }
+    h.state_mut().execute("form.prepare");
+    {
+        let p = &mut h.state_mut().views[0].prepare;
+        p.selected = Some(("a".into(), 0));
+        p.also = vec![("b".into(), 0), ("c".into(), 0)];
+    }
+    h.run_steps(3);
+    let rects = |h: &Harness<'static, PdfCraftApp>| {
+        let d = h.state().session.get(h.state().views[0].id).unwrap();
+        ["a", "b", "c"].map(|n| d.form.iter().find(|f| f.name == n).unwrap().widgets[0].rect)
+    };
+    let before = rects(&h);
+    let p = {
+        let s = h.state();
+        let doc = s.session.get(s.views[0].id).unwrap();
+        let f = doc.form.iter().find(|f| f.name == "a").unwrap();
+        pdfcraft_ui_egui::forms_ui::field_screen_rect(&s.views[0], &doc.info, f, 0).expect("on screen").center()
+    };
+    h.hover_at(p);
+    h.run_steps(1);
+    h.event(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Secondary, pressed: true, modifiers: Default::default() });
+    h.event(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Secondary, pressed: false, modifiers: Default::default() });
+    h.run_steps(3);
+    h.get_by_label("Align").hover();
+    h.run_steps(3);
+    h.get_by_label("Left").click();
+    h.run_steps(3);
+    let aligned = rects(&h);
+    assert_ne!(aligned, before, "aligned");
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(3);
+    assert_eq!(rects(&h), before, "Ctrl+Z puts every field back");
+    h.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::Z);
+    h.run_steps(3);
+    assert_eq!(rects(&h), aligned, "and Redo aligns them again");
 }
 
 #[test]

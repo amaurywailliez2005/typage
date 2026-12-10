@@ -25,7 +25,7 @@ pub enum ThemePreference {
 
 impl ThemePreference {
     /// The colours to draw. `system` is what the operating system says, `None` when it says
-    /// nothing; `fallback` is supplied by the caller. PdfCraft uses Light for an unknown desktop.
+    /// nothing; `fallback` is supplied by the caller. Typage uses Light for an unknown desktop.
     pub fn resolve(self, system: Option<bool>, fallback: ThemeKind) -> ThemeKind {
         match self {
             Self::Light => ThemeKind::Light,
@@ -61,6 +61,8 @@ pub struct Tokens {
     pub selected: Color32,
     pub accent: Color32,
     pub accent_text: Color32,
+    /// Split view's second pane: its tabs and the line along its top (the first pane's use `accent`).
+    pub accent_second: Color32,
     pub accent_soft: Color32,
     pub field: Color32,
     pub badge_new: Color32,
@@ -89,6 +91,7 @@ impl Tokens {
                 selected: Color32::from_rgb(0xE6, 0xEE, 0xFD),
                 accent: Color32::from_rgb(0x1B, 0x63, 0xE0),
                 accent_text: Color32::from_rgb(0x17, 0x55, 0xC4),
+                accent_second: Color32::from_rgb(0xB4, 0x53, 0x09),
                 accent_soft: Color32::from_rgb(0xE3, 0xEC, 0xFD),
                 field: Color32::from_rgb(0xFF, 0xFF, 0xFF),
                 badge_new: Color32::from_rgb(0x1B, 0x63, 0xE0),
@@ -113,6 +116,7 @@ impl Tokens {
                 selected: Color32::from_rgb(0x23, 0x3A, 0x63),
                 accent: Color32::from_rgb(0x4B, 0x8B, 0xF5),
                 accent_text: Color32::from_rgb(0x8C, 0xB6, 0xFA),
+                accent_second: Color32::from_rgb(0xF0, 0xA0, 0x4B),
                 accent_soft: Color32::from_rgb(0x24, 0x36, 0x57),
                 field: Color32::from_rgb(0x1E, 0x1E, 0x22),
                 badge_new: Color32::from_rgb(0x3D, 0x7D, 0xEE),

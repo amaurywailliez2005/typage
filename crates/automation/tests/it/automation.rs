@@ -105,7 +105,7 @@ fn saving_a_pdf_keeps_the_destinations_extended_attributes() {
     use rustix::fs::{XattrFlags, getxattr, setxattr};
     let dir = workdir("save-xattrs");
     let target = dir.join("a.pdf");
-    let tags = b"<plist version=\"1.0\"><array><string>PdfCraft\n6</string></array></plist>";
+    let tags = b"<plist version=\"1.0\"><array><string>Typage\n6</string></array></plist>";
     let binary = b"\0\xffpdfcraft\0";
     let attributes: &[(&str, &[u8])] = &[("com.apple.metadata:_kMDItemUserTags", tags), ("com.pdfcraft.test", binary)];
     for (name, value) in attributes {
@@ -3010,7 +3010,7 @@ fn looping_groups_end_and_chained_groups_reach_their_primary() {
     assert_eq!(group, ["mid"], "{list}");
 }
 
-// Contributor-original PDF: a Replace Text group as earlier PdfCraft builds wrote it, the
+// Contributor-original PDF: a Replace Text group as earlier Typage builds wrote it, the
 // strikeout (primary) with empty `/Contents` and the replacement only on the caret (subordinate).
 const OLD_REPLACE_FIXTURE: &[u8] = b"%PDF-1.7
 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
@@ -3035,7 +3035,7 @@ trailer << /Root 1 0 R >>
 
 /// A Replace Text comment lists once, with its replacement text: one made now (the caret is the
 /// primary and holds it), one with that orientation from another writer, and one saved by an
-/// earlier PdfCraft (the strikeout primary with no text, the caret holding it), which is read
+/// earlier Typage (the strikeout primary with no text, the caret holding it), which is read
 /// leniently and not rewritten.
 #[test]
 fn replace_text_lists_its_replacement() {
@@ -4624,7 +4624,7 @@ fn styled_cyrillic_fallback_is_batched_through_tools_and_reopen() {
     assert!(page_text(&mut a, reopened)[0].contains("шалом"));
 }
 
-/// #2593: a paragraph whose own font cannot show a character is written from PdfCraft's fallback
+/// #2593: a paragraph whose own font cannot show a character is written from Typage's fallback
 /// faces. The Cyrillic the craft-fonts faces lack (Uzbek қ ғ ҳ, Kazakh ә ө ү ұ һ) comes from the
 /// bundled Inter face, so the edit is not refused even without `CRAFT_FONTS_DIR`, and the words
 /// survive a save and a reopen. (`crates/edit/src/tests.rs::uzbek_and_kazakh_cyrillic_use_the_bundled_latin_face`
@@ -7485,7 +7485,7 @@ fn link_edit_keeps_a_links_own_zoom_outside_the_range_it_writes() {
 }
 
 /// #4168: a Launch action whose file is a PDF (here with Windows `\` separators, relative to the
-/// source as a remote link is) opens that PDF in PdfCraft through link_open, within the root; one
+/// source as a remote link is) opens that PDF in Typage through link_open, within the root; one
 /// naming a program is listed but never followed.
 #[test]
 fn a_launch_link_to_a_pdf_opens_it_like_a_remote_link() {
@@ -8002,7 +8002,7 @@ fn comment_checkmarks_locks_hiding_and_summaries_through_tools() {
 /// value, a button caption, a text box and Fill & Sign text are kept as typed (as Acrobat keeps
 /// them) and the result's `warnings` names the character; a form also asks other viewers to
 /// redraw it. Where the `?` would be permanent the tool refuses: a typed signature, a redaction's
-/// overlay text, a new document from text, and flattening what PdfCraft drew with `?`. A comment
+/// overlay text, a new document from text, and flattening what Typage drew with `?`. A comment
 /// summary that quotes such text writes it as [U+XXXX].
 #[test]
 fn text_the_standard_fonts_cannot_draw_is_never_silent_through_tools() {
@@ -8539,7 +8539,7 @@ fn sign_document_and_verify_trust(a: &mut Automation, dir: &Path) -> u64 {
     assert_eq!(t["trusted"].as_array().unwrap().len(), 1);
     let list = ok(a, "sign_list", json!({ "doc": doc }));
     assert_eq!((list["all_valid"].as_bool(), list["signatures"][0]["status"].as_str()), (Some(true), Some("valid")));
-    // PdfCraft's own appearance has no status layers to draw into: only the page badge shows it.
+    // Typage's own appearance has no status layers to draw into: only the page badge shows it.
     assert_eq!(list["signatures"][0]["verdict_shown"], false);
     ok(a, "comment_add", json!({ "doc": doc, "page": 1, "type": "note", "at": [20, 20], "contents": "ok" }));
     let s = &ok(a, "sign_list", json!({ "doc": doc }))["signatures"][0];
@@ -11660,7 +11660,7 @@ fn thai_text_through_tools_saves_reopens_extracts_and_renders() {
 }
 
 /// Thai typed into Fill & Sign text, a text box, a form field, a footer and a watermark (#2354) is
-/// drawn from PdfCraft's Thai face, as Add text draws it: no tool warns of `?`, and after a save
+/// drawn from Typage's Thai face, as Add text draws it: no tool warns of `?`, and after a save
 /// each one's text is found as typed and the page renders. A build without a Thai face refuses
 /// the text in each, saying what to do, rather than writing `?????`.
 #[test]

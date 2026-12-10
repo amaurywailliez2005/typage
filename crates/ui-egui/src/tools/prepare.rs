@@ -7,7 +7,7 @@
 
 use egui::{Color32, CornerRadius, Pos2, Rect, Stroke, vec2};
 use pdfcraft_engine::form_scripts::{CalcOp, Calculate, DATE_PRESETS, Format, TIME_PRESETS, Validate, format_value};
-use pdfcraft_engine::{BorderStyle, Document, Edit, FieldFont, FieldLook, FieldProps, FormField, FormFieldKind, NewField};
+use pdfcraft_engine::{BorderStyle, Document, Edit, FieldFont, FieldLook, FieldProps, FormField, FormFieldKind, NewField, field_flags};
 use pdfcraft_render::DocInfo;
 
 use crate::canvas::{DocView, PageToolContext, PageXform};
@@ -161,6 +161,138 @@ pub struct PrepareView {
     marquee_before: Option<Vec<(String, usize)>>,
     /// Escape ends egui's drag too; ignore its release until the mouse is up.
     ignore_release: bool,
+    /// Typage: where a moved field settles (Fields panel ▸ Magnetic grid).
+    pub snap: Snap,
+}
+
+/// Typage: a field being moved settles on a grid of `grid_mm` millimetres from the page's
+/// top-left corner, and lines up with an edge or the middle of a field near it, shown by a guide.
+/// Alt held while moving turns both off.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Snap {
+    pub grid: bool,
+    pub grid_mm: f64,
+    pub neighbours: bool,
+}
+
+impl Default for Snap {
+    fn default() -> Self {
+        Self { grid: true, grid_mm: 5.0, neighbours: true }
+    }
+}
+
+/// Typage: `r` (user space) moved onto the grid and the fields `others` near it, as [`Snap`]
+/// says; `tol` is how near, in points. `axis`: the one direction a Shift-move keeps to (the
+/// other is left alone). Returns the rect and where guides go: across (x) and down (y).
+pub fn snap_rect(r: [f64; 4], others: &[[f64; 4]], crop: [f64; 4], snap: Snap, tol: f64, axis: Option<Axis>) -> ([f64; 4], Option<f64>, Option<f64>) {
+    let grid = (snap.grid && snap.grid_mm.is_finite() && snap.grid_mm >= 0.5).then(|| snap.grid_mm * PT_PER_MM);
+    // One direction: the field's left, right and middle against the others' (a guide), else its
+    // start edge on the grid. `lo`/`hi` are the field's edges; `origin`/`sign` the grid's start.
+    let settle = |lo: f64, hi: f64, theirs: &mut dyn Iterator<Item = (f64, f64)>, origin: f64, sign: f64, start: f64| -> (f64, Option<f64>) {
+        let mine = [lo, hi, (lo + hi) / 2.0];
+        let mut best: Option<(f64, f64)> = None;
+        if snap.neighbours {
+            for (a, b) in theirs {
+                for t in [a, b, (a + b) / 2.0] {
+                    for e in mine {
+                        let d = t - e;
+                        if d.abs() <= tol && best.is_none_or(|(bd, _)| d.abs() < bd.abs()) {
+                            best = Some((d, t));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some((d, t)) = best {
+            return (d, Some(t));
+        }
+        match grid {
+            Some(g) => (origin + sign * ((start - origin) * sign / g).round() * g - start, None),
+            None => (0.0, None),
+        }
+    };
+    let (mut dx, mut gx, mut dy, mut gy) = (0.0, None, 0.0, None);
+    if axis != Some(Axis::Vertical) {
+        (dx, gx) = settle(r[0], r[2], &mut others.iter().map(|o| (o[0], o[2])), crop[0], 1.0, r[0]);
+    }
+    if axis != Some(Axis::Horizontal) {
+        (dy, gy) = settle(r[1], r[3], &mut others.iter().map(|o| (o[1], o[3])), crop[3], -1.0, r[3]);
+    }
+    ([r[0] + dx, r[1] + dy, r[2] + dx, r[3] + dy], gx, gy)
+}
+
+/// Typage: a field resized by a corner: the two edges that corner moves settle on the grid or on
+/// an edge of a field near them (a guide shows it); the other two stay. `left`/`top`: the
+/// corner, in screen terms (top is the larger y in user space).
+pub fn snap_corner(r: [f64; 4], others: &[[f64; 4]], crop: [f64; 4], snap: Snap, tol: f64, left: bool, top: bool) -> ([f64; 4], Option<f64>, Option<f64>) {
+    let grid = (snap.grid && snap.grid_mm.is_finite() && snap.grid_mm >= 0.5).then(|| snap.grid_mm * PT_PER_MM);
+    let settle = |v: f64, lines: &mut dyn Iterator<Item = f64>, origin: f64, sign: f64| -> (f64, Option<f64>) {
+        let near = if snap.neighbours { lines.filter(|t| (t - v).abs() <= tol).min_by(|a, b| (a - v).abs().total_cmp(&(b - v).abs())) } else { None };
+        match (near, grid) {
+            (Some(t), _) => (t, Some(t)),
+            (None, Some(g)) => (origin + sign * ((v - origin) * sign / g).round() * g, None),
+            (None, None) => (v, None),
+        }
+    };
+    let (xi, yi) = (if left { 0 } else { 2 }, if top { 3 } else { 1 });
+    let (x, gx) = settle(r[xi], &mut others.iter().flat_map(|o| [o[0], o[2]]), crop[0], 1.0);
+    let (y, gy) = settle(r[yi], &mut others.iter().flat_map(|o| [o[1], o[3]]), crop[3], -1.0);
+    let mut out = r;
+    out[xi] = x;
+    out[yi] = y;
+    // Never thinner than 2 points, nor turned inside out.
+    if out[2] - out[0] < 2.0 || out[3] - out[1] < 2.0 {
+        return (r, None, None);
+    }
+    (out, gx, gy)
+}
+
+/// A move or resize in progress: the grab, how far it went (screen) and the keys held.
+#[derive(Clone, Copy)]
+struct Drag {
+    grab: Grab,
+    delta: egui::Vec2,
+    shift: bool,
+    alt: bool,
+}
+
+/// Where the selected widget goes while moved by `delta` (screen), snapped unless Alt is held:
+/// its screen rect and the guides (user space).
+fn moved(xf: &PageXform, info: &DocInfo, page: usize, form: &[FormField], prep: &PrepareView, rect: [f64; 4], drag: Drag) -> (Rect, Option<f64>, Option<f64>) {
+    let Drag { grab, delta, shift, alt } = drag;
+    let r = dragged(screen_rect(xf, info, page, rect), grab, delta, shift);
+    // A corner held with Shift keeps the field's proportions: nothing to settle.
+    let corner = match grab {
+        Grab::Move(_) => None,
+        Grab::Corner(left, top) if !shift => Some((left, top)),
+        _ => return (r, None, None),
+    };
+    let snap = prep.snap;
+    let Some(crop) = info.pages.get(page).map(|p| p.crop.map(f64::from)) else { return (r, None, None) };
+    if alt || (!snap.grid && !snap.neighbours) {
+        return (r, None, None);
+    }
+    let on_screen = screen_rect(xf, info, page, crop);
+    let area = ((crop[2] - crop[0]) * (crop[3] - crop[1])).abs();
+    let scale = if area > 0.0 { (f64::from(on_screen.area()) / area).sqrt() } else { 1.0 };
+    // How near, on screen, a field must come to another to line up with it.
+    let tol = 12.0 / scale.max(1e-3);
+    let axis = match grab {
+        Grab::Move(axis) if shift => Some(axis.unwrap_or_else(|| Axis::of(delta))),
+        _ => None,
+    };
+    let selected = prep.selected.as_ref();
+    let others: Vec<[f64; 4]> = form
+        .iter()
+        .flat_map(|f| f.widgets.iter().enumerate().map(move |(wi, w)| (f, wi, w)))
+        .filter(|(f, wi, w)| w.page == Some(page) && selected.is_none_or(|(n, i)| !(n == &f.name && i == wi)))
+        .map(|(_, _, w)| w.rect)
+        .collect();
+    let (u, gx, gy) = match corner {
+        Some((left, top)) => snap_corner(user_rect(xf, info, page, r), &others, crop, snap, tol, left, top),
+        None => snap_rect(user_rect(xf, info, page, r), &others, crop, snap, tol, axis),
+    };
+    (screen_rect(xf, info, page, u), gx, gy)
 }
 
 impl PrepareView {
@@ -235,7 +367,7 @@ fn handles(r: Rect) -> [(Pos2, bool, bool); 4] {
 
 /// The direction a Shift-constrained move keeps to.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Axis {
+pub enum Axis {
     Horizontal,
     Vertical,
 }
@@ -443,8 +575,8 @@ pub(crate) fn page_input(
                     let Some(w) = form.iter().find(|f| f.name == name).and_then(|f| f.widgets.get(wi)) else { return out };
                     let delta = end - start;
                     if delta.length() >= 1.0 {
-                        let shift = ui.input(|i| i.modifiers.shift);
-                        let r = dragged(screen_rect(xf, info, page, w.rect), grab, delta, shift);
+                        let (shift, alt) = ui.input(|i| (i.modifiers.shift, i.modifiers.alt));
+                        let (r, ..) = moved(xf, info, page, form, prep, w.rect, Drag { grab, delta, shift, alt });
                         let rect = user_rect(xf, info, page, r);
                         view.pending_edit =
                             Some(Edit::SetFieldProps { name, props: Box::new(FieldProps { rect: Some((wi, rect)), ..Default::default() }) });
@@ -559,6 +691,146 @@ pub(crate) fn context(form: &[FormField], field: usize, widget: usize, view: &mu
     }
 }
 
+/// Millimetres in PDF points.
+const PT_PER_MM: f64 = 72.0 / 25.4;
+
+/// Typage: where a widget is, in millimetres from the top-left corner of its page's visible
+/// area (the crop box): the left edge across, the top edge down.
+pub fn position_mm(form: &[FormField], info: &DocInfo, key: &(String, usize)) -> Option<[f64; 2]> {
+    let w = form.iter().find(|f| f.name == key.0)?.widgets.get(key.1)?;
+    let crop = info.pages.get(w.page?)?.crop.map(f64::from);
+    Some([(w.rect[0] - crop[0]) / PT_PER_MM, (crop[3] - w.rect[3]) / PT_PER_MM])
+}
+
+/// Typage: put every widget of `keys` at the same place across (`x`, its left edge) and/or down
+/// (`y`, its top edge), in millimetres from the top-left corner of its page; each keeps its size.
+/// One undoable step; `None` when nothing moves.
+pub fn place_at(form: &[FormField], info: &DocInfo, keys: &[(String, usize)], x: Option<f64>, y: Option<f64>) -> Option<Edit> {
+    let mut edits = Vec::new();
+    for (name, wi) in keys {
+        let Some(w) = form.iter().find(|f| &f.name == name).and_then(|f| f.widgets.get(*wi)) else { continue };
+        let Some(crop) = w.page.and_then(|p| info.pages.get(p)).map(|p| p.crop.map(f64::from)) else { continue };
+        let r = w.rect;
+        let (width, height) = (r[2] - r[0], r[3] - r[1]);
+        let left = x.filter(|v| v.is_finite()).map_or(r[0], |v| crop[0] + v * PT_PER_MM);
+        let top = y.filter(|v| v.is_finite()).map_or(r[3], |v| crop[3] - v * PT_PER_MM);
+        let nr = [left, top - height, left + width, top];
+        if r.iter().zip(&nr).any(|(a, b)| (a - b).abs() > 1e-6) {
+            edits.push(Edit::SetFieldProps { name: name.clone(), props: Box::new(FieldProps { rect: Some((*wi, nr)), ..Default::default() }) });
+        }
+    }
+    (!edits.is_empty()).then(|| Edit::Batch { label: "Place fields".into(), edits })
+}
+
+/// The rect of widget `key` and its page.
+fn widget_at(form: &[FormField], key: &(String, usize)) -> Option<([f64; 4], usize)> {
+    let w = form.iter().find(|f| f.name == key.0)?.widgets.get(key.1)?;
+    Some((w.rect, w.page?))
+}
+
+/// Typage: a widget's width and height in millimetres.
+pub fn size_mm(form: &[FormField], key: &(String, usize)) -> Option<[f64; 2]> {
+    let (r, _) = widget_at(form, key)?;
+    Some([(r[2] - r[0]) / PT_PER_MM, (r[3] - r[1]) / PT_PER_MM])
+}
+
+fn set_rects(label: &str, moves: Vec<((String, usize), [f64; 4])>, form: &[FormField]) -> Option<Edit> {
+    let edits: Vec<Edit> = moves
+        .into_iter()
+        .filter(|(k, nr)| widget_at(form, k).is_some_and(|(r, _)| r.iter().zip(nr).any(|(a, b)| (a - b).abs() > 1e-6)))
+        .map(|((name, wi), rect)| Edit::SetFieldProps { name, props: Box::new(FieldProps { rect: Some((wi, rect)), ..Default::default() }) })
+        .collect();
+    (!edits.is_empty()).then(|| Edit::Batch { label: label.into(), edits })
+}
+
+/// Typage: give every widget of `keys` this width and/or height (millimetres, at least 2); each
+/// keeps its top-left corner.
+pub fn resize_to(form: &[FormField], keys: &[(String, usize)], w: Option<f64>, h: Option<f64>) -> Option<Edit> {
+    let pt = |v: Option<f64>| v.filter(|v| v.is_finite()).map(|v| v.max(2.0) * PT_PER_MM);
+    let (w, h) = (pt(w), pt(h));
+    let moves = keys
+        .iter()
+        .filter_map(|k| {
+            let (r, _) = widget_at(form, k)?;
+            let width = w.unwrap_or(r[2] - r[0]);
+            let height = h.unwrap_or(r[3] - r[1]);
+            Some((k.clone(), [r[0], r[3] - height, r[0] + width, r[3]]))
+        })
+        .collect();
+    set_rects("Resize fields", moves, form)
+}
+
+/// Typage: the same gap (millimetres) between every widget of `keys`, page by page: in a column
+/// (`column`, top to bottom, each keeping its X) or in a row (left to right, each keeping its Y).
+/// The first stays where it is.
+pub fn space_out(form: &[FormField], keys: &[(String, usize)], gap_mm: f64, column: bool) -> Option<Edit> {
+    if !gap_mm.is_finite() {
+        return None;
+    }
+    let gap = gap_mm * PT_PER_MM;
+    let mut items: Vec<((String, usize), [f64; 4], usize)> = keys.iter().filter_map(|k| widget_at(form, k).map(|(r, p)| (k.clone(), r, p))).collect();
+    items.sort_by(|a, b| a.2.cmp(&b.2).then(if column { b.1[3].total_cmp(&a.1[3]) } else { a.1[0].total_cmp(&b.1[0]) }));
+    let mut moves = Vec::new();
+    let mut prev: Option<([f64; 4], usize)> = None;
+    for (k, r, page) in items {
+        let nr = match prev.filter(|(_, p)| *p == page) {
+            Some((pr, _)) if column => {
+                let top = pr[1] - gap;
+                [r[0], top - (r[3] - r[1]), r[2], top]
+            }
+            Some((pr, _)) => {
+                let left = pr[2] + gap;
+                [left, r[1], left + (r[2] - r[0]), r[3]]
+            }
+            None => r,
+        };
+        prev = Some((nr, page));
+        moves.push((k, nr));
+    }
+    set_rects("Space fields", moves, form)
+}
+
+/// The kind of field a copy of `f` is: the same type, choices and options.
+fn same_kind(f: &FormField, taken: &mut Vec<String>) -> NewField {
+    match f.kind {
+        FormFieldKind::Text => NewField::Text { multiline: f.flags & field_flags::MULTILINE != 0 },
+        FormFieldKind::CheckBox => NewField::CheckBox,
+        FormFieldKind::Radio => {
+            let export = (1..=u64::MAX).map(|i| format!("Choice{i}")).find(|c| !taken.contains(c)).unwrap_or_else(|| "Choice".into());
+            taken.push(export.clone());
+            NewField::Radio { group: Some(f.name.clone()), export }
+        }
+        FormFieldKind::PushButton => NewField::Button { caption: String::new() },
+        FormFieldKind::Combo => NewField::Combo { options: f.options.iter().map(|(_, t)| t.clone()).collect(), editable: f.flags & field_flags::EDIT != 0 },
+        FormFieldKind::List => NewField::List { options: f.options.iter().map(|(_, t)| t.clone()).collect(), multi: f.flags & field_flags::MULTI_SELECT != 0 },
+        FormFieldKind::Signature => NewField::Signature,
+    }
+}
+
+/// Typage: `count` new fields like widget `key` (same type and size), every `step_mm`
+/// millimetres from it, downward (`down`) or to the right; those that would leave the page are
+/// not made. A radio button's copies join its group, each with its own choice.
+pub fn repeat_field(form: &[FormField], info: &DocInfo, key: &(String, usize), count: usize, step_mm: f64, down: bool) -> Option<Edit> {
+    let f = form.iter().find(|f| f.name == key.0)?;
+    let (r, page) = widget_at(form, key)?;
+    let crop = info.pages.get(page)?.crop.map(f64::from);
+    if !step_mm.is_finite() || step_mm <= 0.0 {
+        return None;
+    }
+    let step = step_mm * PT_PER_MM;
+    let mut taken: Vec<String> = f.widgets.iter().filter_map(|w| w.on_state.clone()).collect();
+    let mut edits = Vec::new();
+    for i in 1..=count.min(200) {
+        let off = step * i as f64;
+        let rect = if down { [r[0], r[1] - off, r[2], r[3] - off] } else { [r[0] + off, r[1], r[2] + off, r[3]] };
+        if rect[1] < crop[1] - 0.5 || rect[2] > crop[2] + 0.5 {
+            break;
+        }
+        edits.push(Edit::AddField { page, rect, kind: same_kind(f, &mut taken), name: None });
+    }
+    (!edits.is_empty()).then(|| Edit::Batch { label: "Repeat field".into(), edits })
+}
+
 /// Align, Center, Distribute and Set Fields to Same Size (Prepare a form, several fields
 /// selected).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -663,6 +935,8 @@ pub(crate) fn paint_page(cx: PageToolContext<'_>, form: &[FormField], tab_order:
     let prep = &view.prepare;
     let grab = prep.grab.filter(|(gp, ..)| *gp == page);
     let zoom = xf.zoom().clamp(0.5, 3.0);
+    let (shift, alt) = ui.input(|i| (i.modifiers.shift, i.modifiers.alt));
+    let mut guides = (None, None);
     for f in form {
         for (wi, w) in f.widgets.iter().enumerate().filter(|(_, w)| w.page == Some(page)) {
             let mut r = screen_rect(xf, info, page, w.rect);
@@ -670,7 +944,9 @@ pub(crate) fn paint_page(cx: PageToolContext<'_>, form: &[FormField], tab_order:
             let also = prep.also.iter().any(|(n, i)| n == &f.name && *i == wi);
             let selected = primary || also;
             if primary && let (Some((_, g, start)), Some(p)) = (grab, pointer) {
-                r = dragged(r, g, p - start, ui.input(|i| i.modifiers.shift));
+                let (moved_to, gx, gy) = moved(xf, info, page, form, prep, w.rect, Drag { grab: g, delta: p - start, shift, alt });
+                r = moved_to;
+                guides = (gx, gy);
             }
             painter.rect_filled(r, CornerRadius::ZERO, FIELD_FILL);
             painter.rect_stroke(
@@ -711,7 +987,7 @@ pub(crate) fn paint_page(cx: PageToolContext<'_>, form: &[FormField], tab_order:
             let mut r = screen_rect(xf, info, page, widget.rect);
             let selected = prep.selected.as_ref().is_some_and(|(name, index)| name == &field.name && *index == wi);
             if selected && let (Some((_, grab, start)), Some(pointer)) = (grab, pointer) {
-                r = dragged(r, grab, pointer - start, ui.input(|i| i.modifiers.shift));
+                r = moved(xf, info, page, form, prep, widget.rect, Drag { grab, delta: pointer - start, shift, alt }).0;
             }
             let label = number.saturating_add(1).to_string();
             let font = theme::semibold((10.0 * zoom).clamp(8.0, 14.0));
@@ -721,6 +997,19 @@ pub(crate) fn paint_page(cx: PageToolContext<'_>, form: &[FormField], tab_order:
             let clipped = painter.with_clip_rect(painter.clip_rect().intersect(xf.rect));
             clipped.rect_filled(badge, CornerRadius::same(3), SELECT_BLUE);
             clipped.galley(badge.min + vec2(4.0, 2.0), galley, Color32::WHITE);
+        }
+    }
+    // Typage: the guides of a field lined up with another while it moves.
+    if let Some(crop) = info.pages.get(page).map(|p| p.crop.map(f64::from)) {
+        let guide = Stroke::new(1.0, Color32::from_rgb(0xd0, 0x1f, 0x8c));
+        let clipped = painter.with_clip_rect(painter.clip_rect().intersect(xf.rect));
+        if let Some(x) = guides.0 {
+            let line = screen_rect(xf, info, page, [x, crop[1], x, crop[3]]);
+            clipped.extend(egui::Shape::dashed_line(&[line.min, line.max], guide, 5.0, 3.0));
+        }
+        if let Some(y) = guides.1 {
+            let line = screen_rect(xf, info, page, [crop[0], y, crop[2], y]);
+            clipped.extend(egui::Shape::dashed_line(&[line.min, line.max], guide, 5.0, 3.0));
         }
     }
     if let (Some((_, Grab::Draw(from) | Grab::Select(from), _)), Some(p)) = (grab, pointer) {
@@ -866,6 +1155,31 @@ mod tests {
     use egui::pos2;
 
     use super::*;
+
+    /// Typage: a moved field settles on the grid, but lining up with a field near it wins and
+    /// shows a guide; a Shift-move leaves its other direction alone.
+    #[test]
+    fn a_moved_field_settles_on_the_grid_or_on_its_neighbour() {
+        let crop = [0.0, 0.0, 595.0, 842.0];
+        let grid = PT_PER_MM * 5.0;
+        let snap = Snap::default();
+        let (r, gx, gy) = snap_rect([31.0, 700.0, 91.0, 720.0], &[], crop, snap, 4.0, None);
+        let on_grid = |v: f64| ((v / grid) - (v / grid).round()).abs() < 1e-9;
+        assert!(on_grid(r[0]) && on_grid(crop[3] - r[3]), "{r:?}");
+        assert_eq!((gx, gy), (None, None));
+        assert!((r[2] - r[0] - 60.0).abs() < 1e-9, "the size is kept");
+        let other = [100.0, 500.0, 160.0, 520.0];
+        let (r, gx, _) = snap_rect([102.5, 600.0, 162.5, 620.0], &[other], crop, snap, 4.0, None);
+        assert_eq!((r[0], gx), (100.0, Some(100.0)), "lined up with the field above");
+        let (r, _, gy) = snap_rect([31.0, 703.0, 91.0, 723.0], &[], crop, snap, 4.0, Some(Axis::Horizontal));
+        assert_eq!((r[1], r[3], gy), (703.0, 723.0, None), "a horizontal move keeps its height");
+        let off = Snap { grid: false, neighbours: false, ..snap };
+        assert_eq!(snap_rect([31.0, 703.0, 91.0, 723.0], &[other], crop, off, 4.0, None).0, [31.0, 703.0, 91.0, 723.0]);
+        // A resize by the bottom-right corner: that corner settles, the top-left stays.
+        let (r, gx, _) = snap_corner([40.0, 600.0, 158.0, 640.0], &[other], crop, snap, 4.0, false, false);
+        assert_eq!((r[0], r[3], r[2], gx), (40.0, 640.0, 160.0, Some(160.0)), "the right edge meets the other field's");
+        assert!(on_grid(crop[3] - r[1]), "the bottom edge on the grid: {r:?}");
+    }
 
     #[test]
     fn corner_drags_stretch_freely_and_keep_proportions_with_shift() {

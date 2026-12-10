@@ -80,6 +80,8 @@ fn placed(text: &str, confidence: f32) -> PlacedWord {
 fn ocr_verify_screen_controls_keyboard_and_accept() {
     let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|_cc| {
         let mut app = PdfCraftApp::new();
+        // The labels below are English; the machine running the tests may be set to another language.
+        app.set_option("language", "en").unwrap();
         app.open_bytes("scan.pdf", None, scan()).unwrap();
         app.run_inline = true;
         app
@@ -145,6 +147,8 @@ fn ocr_verify_screen_controls_keyboard_and_accept() {
 fn ocr_verify_screen_focus_ring_and_empty_walk() {
     let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|_cc| {
         let mut app = PdfCraftApp::new();
+        // The labels below are English; the machine running the tests may be set to another language.
+        app.set_option("language", "en").unwrap();
         app.open_bytes("scan.pdf", None, scan()).unwrap();
         app.run_inline = true;
         app

@@ -1,6 +1,6 @@
 use super::geometry::{
     CARET_SIZE, HANDLES, clamp_to, corner_ratio, drawn_box, frame, handle_pos, held, is_callout, is_markup, on_text, point_handle, reaches_points,
-    reshapable, reshape_for, resizable, resized, snapped_caret,
+    reshapable, reshape_for, resizable, resized_shape, snapped_caret,
 };
 use super::paint::{closes_at, drawn_shape, edit_anchor, erase, moves_box_only, new_comment};
 use super::popups::has_popup;
@@ -274,7 +274,16 @@ fn select_input(
                     let r = cx.frame_rect(a);
                     (a.fill_sign && a.subtype == "Ink" && r.height() > 0.0).then(|| r.width() / r.height())
                 });
-                cv.gesture = Some(Gesture::Resize { page: cx.page, index: a.index, handle: (x, y), from: o, aspect_ratio });
+                // A Typst annotation is a picture of its code: it keeps its shape from every
+                // handle, the sides too, so the height follows the width.
+                let whole = cv.typst_marks.contains(&(cx.page, a.index));
+                let aspect_ratio = if whole {
+                    let r = cx.frame_rect(a);
+                    (r.width() > 0.0 && r.height() > 0.0).then(|| r.width() / r.height()).or(aspect_ratio)
+                } else {
+                    aspect_ratio
+                };
+                cv.gesture = Some(Gesture::Resize { page: cx.page, index: a.index, handle: (x, y), from: o, aspect_ratio, whole });
                 consumed = true;
             }
             CommentPart::Body if !on_text(a) => {
@@ -348,6 +357,11 @@ fn select_input(
         && let Some((a, _)) = owner
     {
         cv.select_only((cx.page, a.index));
+        // Typage: a Typst annotation opens its code in the Typst window.
+        if cv.typst_marks.contains(&(cx.page, a.index)) {
+            cv.typst_request = Some((cx.page, a.index, false));
+            return true;
+        }
         // A double-click opens the comment's pop-up window, as in Acrobat; a text box, whose
         // text is the comment itself, is edited in place.
         if has_popup(a) {
@@ -401,15 +415,23 @@ fn finish_select_gesture(ui: &egui::Ui, cx: &PageCx<'_>, view: &mut DocView, p: 
                 });
             }
         }
-        Some(Gesture::Resize { page, index, handle, from, aspect_ratio }) if page == cx.page => {
+        Some(Gesture::Resize { page, index, handle, from, aspect_ratio, whole }) if page == cx.page => {
             view.comments.gesture = None;
             if let Some(a) = cx.get(index) {
                 let from_rect = cx.frame_rect(a);
                 let shift = ui.input(|i| i.modifiers.shift);
-                let r = resized(from_rect, handle, p - from, corner_ratio(from_rect, aspect_ratio, shift));
+                let r = resized_shape(from_rect, handle, p - from, corner_ratio(from_rect, aspect_ratio, shift), whole);
                 let rect = a.rect_for_shown(cx.rect_to_user(r), cx.rotation());
                 if r.width() >= 4.0 && r.height() >= 4.0 {
-                    view.pending_edit = Some(Edit::ResizeAnnotation { page, index, rect });
+                    // Typage: from its left or right handle a Typst annotation keeps the size of
+                    // its text and wraps it to the new width.
+                    view.pending_edit = Some(if whole && handle.0 != 0 && handle.1 == 0 {
+                        // On a turned page its width, as it reads, lies along the page's height.
+                        let across = if matches!(cx.rotation(), 90 | 270) { rect[3] - rect[1] } else { rect[2] - rect[0] };
+                        Edit::WrapTypstStamp { page, index, width: across.abs() }
+                    } else {
+                        Edit::ResizeAnnotation { page, index, rect }
+                    });
                 }
             }
         }

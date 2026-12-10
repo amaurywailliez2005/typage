@@ -23,6 +23,7 @@ mod editing;
 mod files;
 mod save;
 mod view;
+pub use view::{TypstLayout, TypstNote};
 
 #[derive(Default)]
 pub struct Session {

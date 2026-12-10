@@ -1,4 +1,4 @@
-use super::geometry::reshaped;
+use super::geometry::{reshaped, resized_shape};
 use super::*;
 
 /// [`reshaped`] without Shift, as `changing_points` takes it.
@@ -54,7 +54,7 @@ fn a_moved_or_reshaped_line_is_drawn_at_its_new_points() {
 fn a_callout_being_resized_draws_its_leader_line() {
     let lead = [[10.0, 10.0], [40.0, 30.0]];
     let to_user = |p: Pos2| [f64::from(p.x), f64::from(p.y)];
-    let resizing = Gesture::Resize { page: 0, index: 3, handle: (1, 1), from: pos2(80.0, 60.0), aspect_ratio: None };
+    let resizing = Gesture::Resize { page: 0, index: 3, handle: (1, 1), from: pos2(80.0, 60.0), aspect_ratio: None, whole: false };
     let at = Some(pos2(95.0, 70.0));
     assert_eq!(changing_points(Some(&resizing), None, (0, 3), &lead, to_user, at, straight), Some(lead.to_vec()));
     assert_eq!(changing_points(Some(&resizing), None, (0, 4), &lead, to_user, at, straight), None, "another comment's resize");
@@ -907,4 +907,33 @@ fn insert_text_icon_is_distinct_from_edit_text_and_matches_its_command() {
     assert_ne!(insert, edit, "adjacent tools need distinct icons");
     assert_eq!(insert, command, "the annotation toolbar and command use the same icon");
     assert!(crate::widgets::icons::exists(insert));
+}
+
+/// A Typst annotation keeps its shape from its top and bottom handles: dragging one makes it taller
+/// and wider together, the dragged side's opposite stays put. Its left and right handles change
+/// only its width (its text wraps to it once let go), as a plain comment's side does.
+#[test]
+fn a_typst_annotation_keeps_its_shape_from_top_and_bottom_and_rewraps_from_the_sides() {
+    let r = Rect::from_min_size(pos2(100.0, 100.0), vec2(80.0, 40.0));
+    let ratio = Some(r.width() / r.height());
+    for (handle, d) in [((0, 1), vec2(0.0, 20.0)), ((0, -1), vec2(0.0, -20.0))] {
+        let out = resized_shape(r, handle, d, ratio, true);
+        assert!(out.width() > r.width() && out.height() > r.height(), "{handle:?} grows both ways: {out:?}");
+        assert!((out.width() / out.height() - r.width() / r.height()).abs() < 1e-3, "{handle:?} keeps the shape: {out:?}");
+        if handle.1 == 1 {
+            assert_eq!(out.top(), r.top());
+        } else {
+            assert_eq!(out.bottom(), r.bottom());
+        }
+    }
+    for (handle, d) in [((1, 0), vec2(40.0, 0.0)), ((-1, 0), vec2(-40.0, 0.0))] {
+        let out = resized_shape(r, handle, d, ratio, true);
+        assert!(out.width() > r.width(), "{handle:?} widens it: {out:?}");
+        assert_eq!(out.height(), r.height(), "{handle:?} leaves its height to the text: {out:?}");
+        if handle.0 == 1 {
+            assert_eq!(out.left(), r.left());
+        } else {
+            assert_eq!(out.right(), r.right());
+        }
+    }
 }

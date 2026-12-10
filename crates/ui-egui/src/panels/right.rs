@@ -4,11 +4,37 @@ use super::{
     Align, Align2, Color32, DocInfo, FieldKind, Layout, Nav, PdfCraftApp, Rect, RightPanel, Sense, Stroke, Tokens, human_size, icons, theme, vec2,
 };
 
+/// Typage: in split view, the name of the document the panel is about (the one last clicked), on a
+/// band in the colour of its tab.
+fn owner_band(app: &PdfCraftApp, ui: &mut egui::Ui, t: &Tokens, index: usize) {
+    const HEIGHT: f32 = 32.0;
+    let (Some(place), Some(name)) = (app.place_of(index), crate::canvas::tab_label(app, index)) else { return };
+    let mark = crate::panes::mark(t, place, true);
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEIGHT), Sense::hover());
+    ui.painter().rect_filled(rect, 0.0, t.panel.lerp_to_gamma(mark, 0.2));
+    ui.painter().rect_filled(rect.with_max_x(rect.left() + 4.0), 0.0, mark);
+    let icon = if place == crate::panes::Place::Second { "panel-right" } else { "file-text" };
+    icons::paint(ui, Rect::from_center_size(rect.left_center() + vec2(22.0, 0.0), vec2(16.0, 16.0)), icon, 15.0, mark);
+    let room = Rect::from_min_max(rect.min + vec2(36.0, 0.0), rect.max - vec2(10.0, 0.0));
+    let mut row = ui.new_child(egui::UiBuilder::new().max_rect(room).layout(Layout::left_to_right(Align::Center)).id_salt("panel-owner"));
+    row.add(egui::Label::new(egui::RichText::new(name).font(theme::semibold(13.0)).color(t.text)).truncate());
+}
+
 /// Draw the selected right-hand panel and apply its navigation, layer, bookmark or edit actions.
 pub fn right_panel(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     let t = Tokens::get(ui.ctx());
     let Some((index, id)) = app.active_ids() else { return };
     let Some(panel) = app.right else { return };
+    if app.panes.split.is_some() {
+        let gap = std::mem::replace(&mut ui.spacing_mut().item_spacing.y, 0.0);
+        owner_band(app, ui, &t, index);
+        ui.spacing_mut().item_spacing.y = gap;
+    }
+    // Typage: the Typst annotations panel draws itself (it needs the app, not only the document).
+    if panel == RightPanel::Typst {
+        crate::typst_panel::right_panel(app, ui);
+        return;
+    }
     let mut nav: Option<Nav> = None;
     let mut close = false;
     let mut toggle_layer: Option<(usize, bool)> = None;
@@ -60,6 +86,7 @@ pub fn right_panel(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                     RightPanel::Tags => ("Tags", None),
                     RightPanel::Search => ("Search", None),
                     RightPanel::Compare => ("Compare", compare.as_ref().filter(|c| c.new == id).map(|c| c.result.changes.len())),
+                    RightPanel::Typst => ("Typst annotations", None),
                 };
                 // Comments count like Acrobat (no replies); the replies go in small text below.
                 let replies = if panel == RightPanel::Comments { crate::comments_panel::reply_count(info) } else { 0 };
@@ -306,6 +333,7 @@ pub fn right_panel(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                     }
                     RightPanel::Search => crate::search_ui::panel(ui, &t, view, info.pages.len()),
                     RightPanel::Compare => compare_action = crate::compare_ui::panel(ui, &t, compare, id),
+                    RightPanel::Typst => {}
                     RightPanel::Attachments => {
                         let attachable = doc.allows_modification() && doc.read_only_reason.is_none();
                         if attachable {
@@ -378,7 +406,7 @@ pub fn right_panel(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                                 })
                             });
                             // A double-click opens a PDF in a new tab, as Acrobat opens an attachment;
-                            // any other file is saved, since PdfCraft opens only PDFs.
+                            // any other file is saved, since Typage opens only PDFs.
                             if row.response.double_clicked() {
                                 attachment_action = Some((ai, is_pdf));
                             }
@@ -526,6 +554,145 @@ struct FieldsPanel<'a> {
     edit: &'a mut Option<pdfcraft_engine::Edit>,
 }
 
+/// Typage: the magnetic grid and the lining up with other fields, for fields moved with the mouse.
+fn snap_box(ui: &mut egui::Ui, t: &Tokens, selection: &mut crate::prepare::PrepareView) {
+    let snap = &mut selection.snap;
+    ui.horizontal_wrapped(|ui| {
+        ui.checkbox(&mut snap.grid, tl!("Magnetic grid"));
+        ui.add_enabled(snap.grid, egui::DragValue::new(&mut snap.grid_mm).speed(0.5).range(0.5..=100.0).max_decimals(1).suffix(" mm"))
+            .on_hover_text(tl!("Grid step"));
+        ui.checkbox(&mut snap.neighbours, tl!("Line up with other fields"));
+    });
+    ui.label(egui::RichText::new(tl!("Hold Alt while moving a field to place it freely.")).small().color(t.text_muted));
+}
+
+/// A length in millimetres, from `lo`.
+fn mm(v: &mut f64, lo: f64) -> egui::DragValue<'_> {
+    egui::DragValue::new(v).speed(0.5).range(lo..=2000.0).max_decimals(2).suffix(" mm")
+}
+
+/// A value typed in `resp` and confirmed with Enter.
+fn entered(ui: &egui::Ui, resp: &egui::Response) -> bool {
+    resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
+}
+
+/// A card of the position box.
+fn card(ui: &mut egui::Ui, t: &Tokens, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::new().fill(t.card).stroke(egui::Stroke::new(1.0, t.border)).corner_radius(8.0).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(egui::RichText::new(title).strong());
+        add(ui);
+    });
+    ui.add_space(4.0);
+}
+
+/// What the position box keeps between frames: values typed and not applied yet.
+#[derive(Clone, Copy)]
+struct Typed {
+    xy: [f64; 2],
+    wh: [f64; 2],
+    gap: f64,
+    count: usize,
+    step: f64,
+}
+
+/// Typage: the selected fields' place and size in millimetres from the page's top-left corner,
+/// the same gap between them, and copies of one field in a column or a row. The values start at
+/// the first selected field's; each button acts on every selected field in one step.
+fn position_box(
+    ui: &mut egui::Ui,
+    t: &Tokens,
+    info: &DocInfo,
+    form: &[pdfcraft_engine::FormField],
+    selection: &crate::prepare::PrepareView,
+    anchor: Option<&(String, usize)>,
+    edit: &mut Option<pdfcraft_engine::Edit>,
+) {
+    use crate::prepare;
+    // No field selected: the same boxes, greyed, at zero.
+    let none = (String::new(), 0);
+    let anchor = anchor.unwrap_or(&none);
+    let now = prepare::position_mm(form, info, anchor).unwrap_or([0.0; 2]);
+    let size = prepare::size_mm(form, anchor).unwrap_or([0.0; 2]);
+    let keys: Vec<(String, usize)> = selection.selected.iter().chain(selection.also.iter()).cloned().collect();
+    let several = keys.len() > 1;
+    // The values typed are kept until the field moves or changes size; then they show it.
+    let bits = [now[0], now[1], size[0], size[1]].map(f64::to_bits);
+    let id = egui::Id::unique(("typage-field-position", &anchor.0, anchor.1, bits));
+    let kept = egui::Id::unique("typage-field-layout");
+    let (gap, count, step) = ui.data(|d| d.get_temp::<(f64, usize, f64)>(kept)).unwrap_or((5.0, 5, size[1] + 2.0));
+    let mut v: Typed = ui.data(|d| d.get_temp(id)).unwrap_or(Typed { xy: now, wh: size, gap, count, step });
+    let apply = if several { tl!("Align all") } else { tl!("Apply") };
+    card(ui, t, tl!("Position (mm, from the top-left corner of the page)"), |ui| {
+        let mut row = |ui: &mut egui::Ui, axis: usize, name: &str, help: &str| {
+            ui.horizontal(|ui| {
+                let l = ui.label(name);
+                let typed = ui.add(mm(&mut v.xy[axis], -2000.0)).labelled_by(l.id).on_hover_text(tl!("Type a value, then Enter"));
+                if ui.button(apply).on_hover_text(help).clicked() || entered(ui, &typed) {
+                    let (x, y) = if axis == 0 { (Some(v.xy[0]), None) } else { (None, Some(v.xy[1])) };
+                    *edit = prepare::place_at(form, info, &keys, x, y);
+                }
+            });
+        };
+        row(ui, 0, "X", tl!("Put the left edge of the selected fields at this distance from the left of the page"));
+        row(ui, 1, "Y", tl!("Put the top edge of the selected fields at this distance from the top of the page"));
+        if several {
+            ui.label(egui::RichText::new(tl!("X lines the fields up in a column, Y in a row.")).small().color(t.text_muted));
+        }
+    });
+    card(ui, t, tl!("Size (mm)"), |ui| {
+        let all = if several { tl!("Same for all") } else { tl!("Apply") };
+        let mut row = |ui: &mut egui::Ui, axis: usize, name: &str| {
+            ui.horizontal(|ui| {
+                let l = ui.label(name);
+                let typed = ui.add(mm(&mut v.wh[axis], 2.0)).labelled_by(l.id).on_hover_text(tl!("Type a value, then Enter"));
+                if ui.button(all).clicked() || entered(ui, &typed) {
+                    let (w, h) = if axis == 0 { (Some(v.wh[0]), None) } else { (None, Some(v.wh[1])) };
+                    *edit = prepare::resize_to(form, &keys, w, h);
+                }
+            });
+        };
+        row(ui, 0, tl!("Width"));
+        row(ui, 1, tl!("Height"));
+    });
+    if several {
+        card(ui, t, tl!("Same gap between the fields"), |ui| {
+            ui.horizontal_wrapped(|ui| {
+                let l = ui.label(tl!("Gap"));
+                ui.add(mm(&mut v.gap, 0.0)).labelled_by(l.id);
+                if ui.button(tl!("In a column")).on_hover_text(tl!("From top to bottom; the first field stays")).clicked() {
+                    *edit = prepare::space_out(form, &keys, v.gap, true);
+                }
+                if ui.button(tl!("In a row")).on_hover_text(tl!("From left to right; the first field stays")).clicked() {
+                    *edit = prepare::space_out(form, &keys, v.gap, false);
+                }
+            });
+        });
+    } else {
+        card(ui, t, tl!("Repeat this field"), |ui| {
+            ui.horizontal_wrapped(|ui| {
+                let l = ui.label(tl!("Copies"));
+                ui.add(egui::DragValue::new(&mut v.count).range(1..=200)).labelled_by(l.id);
+                let l = ui.label(tl!("every"));
+                ui.add(mm(&mut v.step, 1.0)).labelled_by(l.id).on_hover_text(tl!("From one field's edge to the same edge of the next"));
+            });
+            ui.horizontal_wrapped(|ui| {
+                if ui.button(tl!("Downward")).clicked() {
+                    *edit = prepare::repeat_field(form, info, anchor, v.count, v.step, true);
+                }
+                if ui.button(tl!("To the right")).clicked() {
+                    *edit = prepare::repeat_field(form, info, anchor, v.count, v.step, false);
+                }
+            });
+            ui.label(egui::RichText::new(tl!("Same type and size; copies that would leave the page are not made.")).small().color(t.text_muted));
+        });
+    }
+    ui.data_mut(|d| {
+        d.insert_temp(id, v);
+        d.insert_temp(kept, (v.gap, v.count, v.step));
+    });
+}
+
 fn fields(ui: &mut egui::Ui, panel: FieldsPanel<'_>) -> Option<(String, usize)> {
     let FieldsPanel { theme: t, info, form, preparing, selection, nav, edit } = panel;
     let mut properties = None;
@@ -546,6 +713,11 @@ fn fields(ui: &mut egui::Ui, panel: FieldsPanel<'_>) -> Option<(String, usize)> 
                 properties = selection.selected.clone();
             }
         });
+        // Typage: place and line up. Drawn the same height with or without a field selected, so a
+        // first click on a row does not move the rows under the second click of a double-click.
+        snap_box(ui, t, selection);
+        let anchor = selection.selected.clone();
+        ui.add_enabled_ui(anchor.is_some(), |ui| position_box(ui, t, info, form, selection, anchor.as_ref(), edit));
     }
     for (p, page_rows) in rows {
         // A field's /P can name a page the document doesn't have (#1307); it reads as unplaced.

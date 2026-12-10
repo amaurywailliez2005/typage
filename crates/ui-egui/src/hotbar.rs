@@ -377,7 +377,7 @@ fn selected_fill_text(app: &PdfCraftApp) -> Option<(usize, usize)> {
 fn fill_text_border_controls(ui: &mut egui::Ui, app: &mut PdfCraftApp, picked: Option<(usize, usize)>, vertical: bool) {
     // The selected text's own border (Comment Properties may have changed it
     // since): the controls below show it and change only it. Without one they
-    // set what new text gets until PdfCraft quits; Make Current Properties
+    // set what new text gets until Typage quits; Make Current Properties
     // Default on typed text keeps it.
     let selected = picked.and_then(|(page, annotation)| {
         let p = app.active_ids().and_then(|(_, id)| app.session.get(id))?.comment_props(page, annotation)?;
@@ -616,7 +616,7 @@ pub(crate) fn show(app: &mut PdfCraftApp, area: Rect, page_left: Option<f32>, ui
     let mut bar = std::mem::take(&mut app.hotbar);
     bar.normalize();
     let t = Tokens::get(&ctx);
-    let id = app.panes.area_id("quick-bar");
+    let id = egui::Id::unique("quick-bar");
     let full_side = bar.full_side && bar.dock.is_some();
     let bounds = if full_side { area } else { area.shrink(10.0) };
     if let Some(side) = bar.dock.clone() {
@@ -909,8 +909,11 @@ pub(crate) fn show(app: &mut PdfCraftApp, area: Rect, page_left: Option<f32>, ui
             ui.add_space(8.0);
 
             // Scrollable tools list with checkboxes
-            let max_list_height = (screen.height() - 340.0).clamp(120.0, 220.0);
-            egui::ScrollArea::vertical().max_height(max_list_height).auto_shrink([false, false]).show(ui, |ui| {
+            // Typage: as tall as the room below the picker allows (above the bar when it sits at the
+            // bottom), so many tools show at once; never shorter than it was.
+            let room = if bar.dock.as_deref() == Some("bottom") { bar_rect.top() - 10.0 } else { screen.bottom() };
+            let max_list_height = (room - picker_pos.y - 360.0).clamp(140.0, 520.0);
+            egui::ScrollArea::vertical().max_height(max_list_height).min_scrolled_height(max_list_height).auto_shrink([false, false]).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 5.0;
                 for spec in COMMANDS {
                     if !matches_search(spec, &bar.search) {
@@ -1043,6 +1046,22 @@ mod tests {
             if !vertical && !full_side {
                 assert!(restored.left() > resized.left(), "{what}: picker should return to the right");
             }
+        }
+    }
+
+    /// Typage: the tools list under the search field uses the room the window has below it, so
+    /// many tools show at once (it showed about three).
+    #[test]
+    fn the_tools_list_uses_the_room_below_it() {
+        for (side, vertical) in [("top", false), ("float", true), ("left", true)] {
+            let h = hotbar_harness!(side, vertical, false);
+            let search = h.get_by_role(egui::accesskit::Role::TextInput).rect();
+            let window = h.ctx.memory(|m| m.area_rect(egui::Id::unique("hotbar-picker"))).expect("the picker is drawn");
+            let screen = h.ctx.content_rect();
+            assert!(window.bottom() <= screen.bottom() + 1.0, "{side}: inside the window: {window:?} {screen:?}");
+            let room = screen.bottom() - search.bottom();
+            let list = window.bottom() - search.bottom();
+            assert!(list > 200.0 && list > room * 0.5, "{side}: the list is {list} high, with {room} below the search field");
         }
     }
 

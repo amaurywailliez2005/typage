@@ -379,6 +379,12 @@ fn tool_input(
     {
         frame.out.stamp_placed = true;
     }
+    if tool == QuickTool::Typst
+        && allowed
+        && crate::typst_ui::place(cx, free, view)
+    {
+        frame.out.stamp_placed = true;
+    }
     if let QuickTool::Fill(ft) = tool
         && allowed
         && !over_mark
@@ -1075,6 +1081,37 @@ pub(super) fn page_overlays(ui: &mut egui::Ui, view: &mut DocView, frame: &mut P
             let sr = xf.user_rect(info, i, *mr).expand(1.5);
             painter.rect_filled(sr, CornerRadius::same(2), mc.gamma_multiply(0.28));
         }
+    }
+    // Typage: a Typst annotation linked to a passage: a dashed line from the passage to it, and a
+    // thin frame round the passage. Viewer chrome only: it never enters the file.
+    if view.comments.typst_links_shown {
+        let ink = Color32::from_rgba_unmultiplied(0x7b, 0x2c, 0xbf, 200);
+        for note in view.comments.typst_notes.iter().filter(|n| n.page == i) {
+            let Some(link) = note.link else { continue };
+            let Some(a) = info.annotations.iter().find(|a| a.page == i && a.index == note.index) else { continue };
+            let passage = xf.user_rect(info, i, link.map(|v| v as f32));
+            let box_rect = xf.user_rect(info, i, a.rect);
+            painter.rect_stroke(passage.expand(1.5), CornerRadius::same(2), Stroke::new(1.0, ink), egui::StrokeKind::Outside);
+            // From the passage's point nearest the annotation to the annotation's nearest point.
+            let from = passage.clamp(box_rect.center());
+            let to = box_rect.clamp(from);
+            if from.distance(to) > 2.0 {
+                painter.extend(egui::Shape::dashed_line(&[from, to], Stroke::new(1.4, ink), 5.0, 3.0));
+                painter.circle_filled(from, 2.5, ink);
+            }
+        }
+    }
+    // Typage: the code being written in the Typst editor, drawn where it goes as it is typed.
+    // The annotation it replaces is veiled under it. Viewer chrome only.
+    if let Some((page, rect, texture, edited)) = view.comments.typst_live
+        && page == i
+    {
+        if let Some(a) = edited.and_then(|k| info.annotations.iter().find(|a| a.page == i && a.index == k)) {
+            painter.rect_filled(xf.user_rect(info, i, a.rect), CornerRadius::ZERO, Color32::from_white_alpha(240));
+        }
+        let r = xf.user_rect(info, i, rect);
+        painter.image(texture, r, Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0)), Color32::WHITE);
+        painter.extend(egui::Shape::dashed_line(&[r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()], Stroke::new(1.0, Color32::from_rgb(0x1B, 0x63, 0xE0)), 4.0, 3.0));
     }
     if let Some((fp, fr, t0)) = view.flash
         && fp == i

@@ -1,3 +1,14 @@
+Typage
+Typage is a fork of PdfCraft v0.22.0 (https://github.com/storytold/pdfcraft, tag v0.22.0).
+Changes made for Typage are listed in this repository's git history, and are licensed like the
+original, under the MIT License or the Apache License, Version 2.0, at your option.
+The ArtCraft trademarks (docs/brand/) were removed; the app icon was replaced by original artwork.
+The interface translations in i18n/ come from craft-i18n (https://github.com/storytold/craft-i18n,
+commit 866aff71), Copyright (c) 2026 ArtCraft Team and the craft-i18n contributors, MIT OR
+Apache-2.0 (i18n/LICENSE-MIT, i18n/LICENSE-APACHE).
+
+----- Original NOTICE of PdfCraft v0.22.0 follows -----
+
 PdfCraft
 Copyright (c) 2026 ArtCraft Team and the PdfCraft contributors.
 Licensed under the MIT License or the Apache License, Version 2.0, at your option

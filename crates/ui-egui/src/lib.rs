@@ -1,4 +1,4 @@
-//! pdfcraft-ui-egui — the first PdfCraft shell (L7).
+//! pdfcraft-ui-egui — the first Typage shell (L7).
 //!
 //! Layout grammar follows plan/acrobat/02-ui-ux.md §1: tab strip, mode bar, left tool panel,
 //! floating quick-action bar, document area, right panel + right rail with page navigation.
@@ -8,15 +8,6 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 // The settings object in `persist` is one `json!` literal past the default limit of 128.
 #![recursion_limit = "256"]
-
-/// PdfCraft as craft-update knows it, with its 128 px icon and accent colour: the update
-/// prompt shows both, and an AppImage's menu entry gets the icon.
-#[cfg(not(target_arch = "wasm32"))]
-pub const UPDATE_APP: craft_update::app::App = craft_update::app::App {
-    icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.pdfcraft.png")),
-    accent: Some([0xb7, 0x02, 0x28]),
-    ..craft_update::suite::PDFCRAFT
-};
 
 use crate::control::Host as _;
 
@@ -95,6 +86,7 @@ mod platform;
 #[cfg(not(target_arch = "wasm32"))]
 mod script_dialog;
 mod state;
+pub mod keymap;
 mod tools;
 mod workflows;
 
@@ -191,6 +183,8 @@ pub use tools::prepare;
 use tools::redact_ui;
 use tools::sign_ui;
 use tools::stamps_ui;
+use tools::typst_panel;
+use tools::typst_ui;
 use tools::tags_ui;
 use widgets::icon_data;
 pub use widgets::icons;
@@ -429,7 +423,7 @@ pub struct PdfCraftApp {
     pub fill_tool: fill_sign::FillTool,
     /// Colour for new Fill & Sign text and dates, kept across launches.
     pub fill_text_color: [f64; 3],
-    /// Border around new Fill & Sign text and dates, in points (0: none), until PdfCraft quits:
+    /// Border around new Fill & Sign text and dates, in points (0: none), until Typage quits:
     /// each launch starts from [`Self::fill_text_default`].
     pub fill_text_border: f64,
     /// That border's own colour (`None`: the text's).
@@ -471,14 +465,14 @@ pub struct PdfCraftApp {
     pub recent: Vec<RecentFile>,
     /// How many recent files to keep, 0 for no list (Preferences ▸ Documents and view, #5572).
     pub recent_limit: usize,
-    /// Preferences: reopen the files that were open when PdfCraft last closed (#442).
+    /// Preferences: reopen the files that were open when Typage last closed (#442).
     pub reopen_last_session: bool,
     /// Restore last view settings when reopening documents (Preferences ▸ Documents and view;
     /// #1767): the page, zoom and page display a file was last shown with. On by default.
     pub restore_last_view: bool,
     /// How files were last shown, most recent first (see `last_view`).
     pub last_views: Vec<last_view::LastView>,
-    /// The files open when PdfCraft last closed, read from the settings for
+    /// The files open when Typage last closed, read from the settings for
     /// [`PdfCraftApp::reopen_last_files`].
     pub last_session: last_session::LastSession,
     /// Quitting closes unsaved tabs one by one: what was open when the quit began.
@@ -710,6 +704,24 @@ pub struct PdfCraftApp {
     /// The custom stamp library, and the stamp being created.
     pub custom_stamps: Vec<stamps_ui::CustomStamp>,
     pub stamp_draft: stamps_ui::StampDraft,
+    /// Typage: the Typst editor's code and preview.
+    pub typst_draft: typst_ui::TypstDraft,
+    /// Typage: the Typst code the person kept as templates (name, code), in the order kept.
+    pub typst_favorites: Vec<(String, String)>,
+    /// Typage: the keys that put a ready-made box in the Typst code, while the editor is open
+    /// (box name, key); chosen in Typst annotation ▸ Customize….
+    pub typst_keys: Vec<(&'static str, keymap::Binding)>,
+    /// Typage: the widest a Typst annotation is on the page, in centimetres, before its lines wrap.
+    pub typst_wrap_cm: f32,
+    /// Typage: the Typst settings of Preferences ▸ Typst annotations.
+    pub typst_prefs: typst_panel::TypstPrefs,
+    /// Typage: the keyboard shortcuts the person chose (Help ▸ Keyboard shortcuts), and the
+    /// command whose new key is being pressed there.
+    pub keymap: std::sync::Arc<keymap::Keymap>,
+    pub shortcut_recording: Option<&'static str>,
+    /// Ctrl, Shift, Alt pressed while it waits, kept once let go: Ctrl, then T, is Ctrl+T.
+    pub shortcut_held: egui::Modifiers,
+    pub shortcut_filter: String,
     /// PDF Optimizer choices.
     pub optimize_draft: OptimizeDraft,
     /// The running optimization (Optimize PDF ▸ Advanced optimization).

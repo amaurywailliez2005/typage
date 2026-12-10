@@ -56,7 +56,7 @@ pub struct PageImage {
 }
 
 impl PageImage {
-    /// Whether an active clip was written by PdfCraft's image crop tool.
+    /// Whether an active clip was written by Typage's image crop tool.
     pub fn has_editor_crop(&self) -> bool {
         self.clips.iter().any(|clip| clip.app_crop)
     }
@@ -1621,7 +1621,7 @@ fn app_crop_ranges(ops: &[Op], start: usize, target: usize) -> Vec<std::ops::Ran
     ranges
 }
 
-/// Remove only crops written by PdfCraft, preserving the document author's clipping paths.
+/// Remove only crops written by Typage, preserving the document author's clipping paths.
 fn remove_image_crop(doc: &mut Document, p: &pdfcraft_model::Page, all: &[ContentStream], img: &PageImage) -> Result<(), EditError> {
     let pieces = joined(all);
     let ops = pieces.parse().ops;
@@ -1634,7 +1634,7 @@ fn remove_image_crop(doc: &mut Document, p: &pdfcraft_model::Page, all: &[Conten
     if crops_there.is_empty() {
         // A crop in a scope that closes past a stream not read whole may clip what that stream draws.
         return Err(EditError::Invalid(if crops(ops.len())?.is_empty() {
-            "the image has no PdfCraft crop to remove".into()
+            "the image has no Typage crop to remove".into()
         } else {
             "the image's crop may also clip what a content stream that is damaged or can't be decoded draws, so it isn't removed".into()
         }));
@@ -2040,6 +2040,157 @@ pub(crate) fn translate_images(doc: &mut Document, page: usize, indexes: &[usize
         out.push(Op::new("Q", vec![]));
         (out, false)
     });
+    let contents = crate::text::rewritten_contents(doc, &all, data)?;
+    doc.update_dict(p.obj, |d| d.set(b"Contents".to_vec(), contents))?;
+    Ok(())
+}
+
+/// Typage: a line or a filled shape the page draws itself (a path painted with `S`, `f`, `B`…),
+/// such as a rule, a frame or a coloured background, for Edit a PDF's "everything" selection.
+/// Clipping paths (`W n`) and paths left unpainted (`n`) are not shapes.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct PageShape {
+    /// Where it shows, in user space; a straight line is given a little thickness to be picked.
+    pub rect: [f64; 4],
+    /// Its first path operator (`m` or `re`) and its painting operator, in the joined page content.
+    pub start: usize,
+    pub paint: usize,
+    /// The CTM its path was built in.
+    pub matrix: Matrix,
+    /// The content stream it is drawn by.
+    pub stream: usize,
+}
+
+/// Half the thickness a line with no width or no height is given, in user space units.
+const SHAPE_PICK: f64 = 1.5;
+
+/// The shapes page `page` draws in its own content, in drawing order. Shapes inside text objects
+/// or artwork (Form XObjects) are not listed: the artwork moves whole, as one image.
+pub(crate) fn page_shapes(doc: &Document, page: usize) -> Result<Vec<PageShape>, EditError> {
+    let p = page_of(doc, page)?;
+    let mut state = ImageState::new(Matrix::IDENTITY, p.crop(doc), Vec::new());
+    let pieces = joined(&content_streams(doc, &p.dict)?);
+    let mut out = Vec::new();
+    let (mut start, mut in_text, mut clip) = (None, false, false);
+    for (i, op) in pieces.parse().ops.iter().enumerate() {
+        match op.op.as_slice() {
+            b"BT" => in_text = true,
+            b"ET" => in_text = false,
+            b"m" | b"re" if start.is_none() => start = Some((i, state.placement.matrix)),
+            b"W" | b"W*" => clip = true,
+            _ => {}
+        }
+        let painted = matches!(op.op.as_slice(), b"S" | b"s" | b"f" | b"F" | b"f*" | b"B" | b"B*" | b"b" | b"b*");
+        let bounds = (painted && !clip && !in_text && !state.path.elements().is_empty()).then(|| state.path.bounding_box());
+        let visible = state.placement.clip;
+        state.apply(op)?;
+        if !(painted || op.is("n")) {
+            continue;
+        }
+        if let (Some(b), Some((first, matrix))) = (bounds, start) {
+            let mut rect = [b.x0, b.y0, b.x1, b.y1];
+            if rect[2] - rect[0] < 2.0 * SHAPE_PICK {
+                let mid = (rect[0] + rect[2]) / 2.0;
+                (rect[0], rect[2]) = (mid - SHAPE_PICK, mid + SHAPE_PICK);
+            }
+            if rect[3] - rect[1] < 2.0 * SHAPE_PICK {
+                let mid = (rect[1] + rect[3]) / 2.0;
+                (rect[1], rect[3]) = (mid - SHAPE_PICK, mid + SHAPE_PICK);
+            }
+            // Off the page or clipped away entirely: nothing to see or pick.
+            if rect.iter().all(|v| v.is_finite()) && intersection(rect, visible).is_some() {
+                if out.len() >= MAX_PAGE_IMAGES {
+                    return Err(EditError::Invalid(format!("the page draws more than {MAX_PAGE_IMAGES} shapes")));
+                }
+                out.push(PageShape { rect, start: first, paint: i, matrix, stream: pieces.piece_of(op.span.start) });
+            }
+        }
+        start = None;
+        clip = false;
+    }
+    Ok(out)
+}
+
+/// [`page_shapes`] but those drawn by the content streams in `excluded` (what Typage added,
+/// listed as added items), with their indexes in [`page_shapes`].
+pub(crate) fn selectable_shapes(
+    doc: &Document,
+    page: usize,
+    excluded: &std::collections::BTreeSet<ObjRef>,
+) -> Result<Vec<(usize, PageShape)>, EditError> {
+    let p = page_of(doc, page)?;
+    let all = content_streams(doc, &p.dict)?;
+    Ok(page_shapes(doc, page)?
+        .into_iter()
+        .enumerate()
+        .filter(|(_, shape)| !all.get(shape.stream).and_then(|s| s.entry.as_ref()).is_some_and(|r| excluded.contains(&r)))
+        .collect())
+}
+
+/// Move the shapes at `indexes` of [`page_shapes`] by `offset` (user space): each path is put in
+/// `q cm … Q` with the translation in its own coordinates, so its colours, line widths and the
+/// rest of the page are untouched.
+pub(crate) fn translate_shapes(doc: &mut Document, page: usize, indexes: &[usize], offset: [f64; 2]) -> Result<(), EditError> {
+    if indexes.is_empty() {
+        return Ok(());
+    }
+    let shapes = page_shapes(doc, page)?;
+    let p = page_of(doc, page)?;
+    let all = content_streams(doc, &p.dict)?;
+    let pieces = joined(&all);
+    let ops = pieces.parse().ops;
+    let mut starts = std::collections::BTreeMap::new();
+    let mut ends = std::collections::BTreeSet::new();
+    for index in indexes {
+        let shape = shapes.get(*index).ok_or_else(|| EditError::Invalid("a selected shape no longer exists".into()))?;
+        let inverse = shape.matrix.invert().ok_or_else(|| EditError::Invalid("a selected shape has no area".into()))?;
+        let [a, b, c, d, _, _] = inverse.0;
+        let movement = Matrix([1.0, 0.0, 0.0, 1.0, a * offset[0] + c * offset[1], b * offset[0] + d * offset[1]]);
+        if !movement.0.iter().all(|v| v.is_finite() && v.abs() <= 1e12) {
+            return Err(EditError::Invalid("the shape move is too large".into()));
+        }
+        if !ops.get(shape.start).is_some_and(|op| op.is("m") || op.is("re")) || ops.get(shape.paint).is_none() {
+            return Err(EditError::Invalid("a selected shape operation is missing".into()));
+        }
+        starts.insert(shape.start, movement);
+        ends.insert(shape.paint);
+    }
+    let data = crate::text::splice(&pieces, &ops, |index| {
+        if let Some(m) = starts.remove(&index) {
+            return (vec![Op::new("q", vec![]), Op::new("cm", m.0.map(Object::Real).to_vec())], true);
+        }
+        if ends.remove(&index) {
+            let mut out: Vec<_> = ops.get(index).cloned().into_iter().collect();
+            out.push(Op::new("Q", vec![]));
+            return (out, false);
+        }
+        (Vec::new(), true)
+    });
+    let contents = crate::text::rewritten_contents(doc, &all, data)?;
+    doc.update_dict(p.obj, |d| d.set(b"Contents".to_vec(), contents))?;
+    Ok(())
+}
+
+/// Remove the shapes at `indexes` of [`page_shapes`]: their path and painting operators. Colours
+/// and line widths set before them stay, for what the page draws next.
+pub(crate) fn remove_shapes(doc: &mut Document, page: usize, indexes: &[usize]) -> Result<(), EditError> {
+    if indexes.is_empty() {
+        return Ok(());
+    }
+    let shapes = page_shapes(doc, page)?;
+    let p = page_of(doc, page)?;
+    let all = content_streams(doc, &p.dict)?;
+    let pieces = joined(&all);
+    let ops = pieces.parse().ops;
+    let mut gone = std::collections::BTreeSet::new();
+    for index in indexes {
+        let shape = shapes.get(*index).ok_or_else(|| EditError::Invalid("a selected shape no longer exists".into()))?;
+        if shape.paint >= ops.len() || shape.start > shape.paint {
+            return Err(EditError::Invalid("a selected shape operation is missing".into()));
+        }
+        gone.extend(shape.start..=shape.paint);
+    }
+    let data = crate::text::splice(&pieces, &ops, |index| (Vec::new(), !gone.contains(&index)));
     let contents = crate::text::rewritten_contents(doc, &all, data)?;
     doc.update_dict(p.obj, |d| d.set(b"Contents".to_vec(), contents))?;
     Ok(())

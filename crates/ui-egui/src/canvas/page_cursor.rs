@@ -162,6 +162,7 @@ mod tests {
             QuickTool::EditText,
             QuickTool::Stamp(pdfcraft_engine::StampKind::DynApproved),
             QuickTool::CustomStamp(0),
+            QuickTool::Typst,
             QuickTool::Link,
             QuickTool::SignArea { certify: false },
             QuickTool::MarqueeZoom,
@@ -182,6 +183,7 @@ mod tests {
                 | QuickTool::AddText
                 | QuickTool::EditText
                 | QuickTool::Stamp(_)
+                | QuickTool::Typst
                 | QuickTool::CustomStamp(_)
                 | QuickTool::Link
                 | QuickTool::SignArea { .. }

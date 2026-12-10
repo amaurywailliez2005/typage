@@ -530,6 +530,13 @@ pub(crate) fn preferences_body(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tok
     });
     ui.add_space(12.0);
 
+    // Typage: Typst annotations, right after comments.
+    let title_typst = tl!("Typst annotations");
+    preference_card(ui, t, title_typst, Some("superscript"), &mut ctx, |ui, ctx| {
+        card_typst(ui, app, t, ctx);
+    });
+    ui.add_space(12.0);
+
     // Card 5: Fill & Sign
     let title5 = tl!("Fill & Sign");
     preference_card(ui, t, title5, Some("pen-tool"), &mut ctx, |ui, ctx| {
@@ -654,13 +661,14 @@ fn card_general(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens, ctx: &mut 
     ui.add_space(6.0);
 
     #[cfg(not(target_arch = "wasm32"))]
-    ctx.checkbox(ui, &mut app.reopen_last_session, tl!("Reopen the files that were open when PdfCraft last closed"), t);
+    ctx.checkbox(ui, &mut app.reopen_last_session, tl!("Reopen the files that were open when Typage last closed"), t);
+    #[cfg(not(target_arch = "wasm32"))]
+    ctx.checkbox(ui, &mut app.update_check_at_start, tl!("Check for updates when Typage starts"), t);
     #[cfg(not(target_arch = "wasm32"))]
     ctx.checkbox(ui, &mut app.restore_last_view, tl!("Restore the last view (page, zoom and page display) when a document is opened again"), t);
     #[cfg(not(target_arch = "wasm32"))]
     ctx.checkbox(ui, &mut app.reload_changed_files, tl!("Reload documents when their files change on disk"), t);
     #[cfg(not(target_arch = "wasm32"))]
-    ctx.checkbox(ui, &mut app.update_check_at_start, tl!("Check for updates when PdfCraft starts"), t);
     ctx.checkbox(ui, &mut app.show_secured_notice, tl!("Show a notice when a document is secured"), t);
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -829,7 +837,7 @@ fn card_documents_and_view(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens,
         apply_view_pref_changes(&mut app.views[i], &defaults, ViewPrefChanges { always_reset: false, ..changes });
     }
     ctx.checkbox(ui, &mut app.text_links, tl!("Open web and email addresses written in the page text"), t);
-    ctx.label_secondary(ui, tl!("Only web (http, https) and email addresses open, and PdfCraft asks first, as for other links."), t);
+    ctx.label_secondary(ui, tl!("Only web (http, https) and email addresses open, and Typage asks first, as for other links."), t);
     ui.add_space(6.0);
 
     ui.horizontal(|ui| {
@@ -878,6 +886,56 @@ fn card_identity(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens, ctx: &mut
         ui.add(crate::widgets::line(&mut app.comment_prefs.author).desired_width(240.0).char_limit(crate::MAX_AUTHOR_CHARS)).labelled_by(label.id);
     });
     ctx.checkbox(ui, &mut app.comment_prefs.hide_empty_highlight_hover, tl!("Hide hover previews for highlights without comment text"), t);
+}
+
+/// Typage: the Typst annotations card: the code editor, new annotations, linked passages and
+/// the correction of copies.
+fn card_typst(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens, ctx: &mut PrefSearchContext) {
+    use crate::tools::typst_panel::{MAX_CODE_SIZE, MIN_CODE_SIZE};
+    use crate::tools::typst_ui::{MAX_WRAP_CM, MIN_WRAP_CM};
+    let p = &mut app.typst_prefs;
+    ctx.label(ui, tl!("Code editor"), theme::semibold(12.5), t.text);
+    ctx.checkbox(ui, &mut p.syntax_colors, tl!("Colour the code (functions, formulas, text, comments)"), t);
+    ui.horizontal(|ui| {
+        let l = ctx.label_primary(ui, tl!("Code text size"), t);
+        ui.add(egui::Slider::new(&mut p.code_size, MIN_CODE_SIZE..=MAX_CODE_SIZE).step_by(1.0).suffix(" pt")).labelled_by(l.id);
+    });
+    ui.add_space(8.0);
+    ctx.label(ui, tl!("New annotations"), theme::semibold(12.5), t.text);
+    ui.horizontal(|ui| {
+        let l = ctx.label_primary(ui, tl!("Size"), t);
+        ui.add(egui::Slider::new(&mut p.default_scale, 0.25..=4.0).custom_formatter(|v, _| format!("{:.0} %", v * 100.0))).labelled_by(l.id);
+    });
+    ui.horizontal(|ui| {
+        let l = ctx.label_primary(ui, tl!("Maximum width"), t);
+        ui.add(egui::Slider::new(&mut app.typst_wrap_cm, MIN_WRAP_CM..=MAX_WRAP_CM).step_by(0.5).custom_formatter(|v, _| format!("{v:.1} cm"))).labelled_by(l.id);
+    });
+    ctx.label_secondary(ui, tl!("Longer lines go on to the next line. An annotation never goes past the edge of the page."), t);
+    ui.horizontal(|ui| {
+        let l = ctx.label_primary(ui, tl!("Space between lines"), t);
+        let (lo, hi) = (pdfcraft_engine::typst::MIN_LEADING, pdfcraft_engine::typst::MAX_LEADING);
+        let moved = ui.add(egui::Slider::new(&mut app.typst_prefs.line_spacing, lo..=hi).step_by(0.05).custom_formatter(|v, _| format!("{v:.2} em"))).labelled_by(l.id);
+        if moved.changed() {
+            pdfcraft_engine::typst::set_leading(app.typst_prefs.line_spacing);
+        }
+    });
+    ctx.label_secondary(ui, tl!("Wider, the lines of a text or an equation no longer touch. An annotation already placed takes it when its code is edited."), t);
+    let mut fill = pdfcraft_engine::typst::box_fill();
+    let mut changed = ctx.checkbox(ui, &mut fill.all, tl!("A coloured background on every box"), t).changed();
+    ui.horizontal(|ui| {
+        let l = ctx.label_primary(ui, tl!("Background strength"), t);
+        changed |= ui.add(egui::Slider::new(&mut fill.strength, 1..=pdfcraft_engine::typst::MAX_FILL_STRENGTH).suffix(" %")).labelled_by(l.id).changed();
+    });
+    if changed {
+        pdfcraft_engine::typst::set_box_fill(fill);
+    }
+    ctx.label_secondary(ui, tl!("Box colours, your own functions and the box keys: Customize… in the Typst editor"), t);
+    ui.add_space(8.0);
+    let p = &mut app.typst_prefs;
+    ctx.label(ui, tl!("Notes on a passage"), theme::semibold(12.5), t.text);
+    ctx.checkbox(ui, &mut p.show_links, tl!("Show the line from the passage to its note"), t);
+    ctx.checkbox(ui, &mut p.highlight_passage, tl!("Highlight the passage in the PDF too"), t);
+    ctx.label_secondary(ui, tl!("Select words, then choose Typst note in the bar that appears."), t);
 }
 
 /// Content for Card 5: Fill & Sign

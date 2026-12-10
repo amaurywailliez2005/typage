@@ -30,7 +30,7 @@ pub(super) fn reshapable(a: &Annotation) -> bool {
         && !a.intent.as_deref().is_some_and(|i| i.ends_with("Dimension"))
 }
 
-/// A callout whose text box and leader line PdfCraft can read.
+/// A callout whose text box and leader line Typage can read.
 pub(super) fn is_callout(a: &Annotation) -> bool {
     a.subtype == "FreeText" && a.text_box.is_some()
 }
@@ -156,6 +156,37 @@ pub(crate) fn resized(r: Rect, (hx, hy): (i8, i8), d: egui::Vec2, aspect_ratio: 
         _ => {}
     }
     Rect::from_two_pos(r.min, r.max)
+}
+
+/// [`resized`], and with `whole` (a Typst annotation) the top and bottom handles keep
+/// `aspect_ratio` too: the side it drags sets the size, the opposite side stays, and the other two
+/// grow or shrink about the middle. Its left and right handles change only its width: its text
+/// wraps to it once let go (`Edit::WrapTypstStamp`).
+pub(crate) fn resized_shape(r: Rect, (hx, hy): (i8, i8), d: egui::Vec2, aspect_ratio: Option<f32>, whole: bool) -> Rect {
+    let ratio = aspect_ratio.filter(|v| v.is_finite() && *v > 0.0);
+    match ratio {
+        Some(ratio) if whole && hx == 0 && hy != 0 => {
+            let (width, height) = if hx != 0 {
+                let width = (r.width() + f32::from(hx) * d.x).max(4.0).max(4.0 * ratio);
+                (width, width / ratio)
+            } else {
+                let height = (r.height() + f32::from(hy) * d.y).max(4.0).max(4.0 / ratio);
+                (height * ratio, height)
+            };
+            let x = match hx {
+                1 => r.left(),
+                -1 => r.right() - width,
+                _ => r.center().x - width / 2.0,
+            };
+            let y = match hy {
+                1 => r.top(),
+                -1 => r.bottom() - height,
+                _ => r.center().y - height / 2.0,
+            };
+            Rect::from_min_size(pos2(x, y), vec2(width, height))
+        }
+        _ => resized(r, (hx, hy), d, aspect_ratio),
+    }
 }
 
 pub(super) fn clamp_to(r: Rect, p: Pos2) -> Pos2 {

@@ -150,6 +150,8 @@ fn delete_one(page: usize, t: ObjectTarget) -> Edit {
         ObjectKind::Text => Edit::EditTextBlock { page, block: t.index, text: String::new(), style: crate::BlockStyle::default() },
         ObjectKind::Image => Edit::EditPageImage { page, index: t.index, change: crate::ImageEdit::Delete },
         ObjectKind::Added => Edit::DeleteContent { page, index: t.index },
+        // Typage: shapes have no edit of their own; [`delete`] removes them.
+        ObjectKind::Shape => Edit::DeleteObjects { page, objects: vec![t] },
     }
 }
 
@@ -166,6 +168,13 @@ pub(crate) fn delete(
 ) -> Result<(), EditError> {
     use crate::ObjectKind;
     let mut targets = objects.to_vec();
+    // Typage: the shapes (lines, frames, backgrounds) go first, together; removing them
+    // renumbers no other inventory.
+    let shapes: Vec<usize> = targets.iter().filter(|t| t.kind == ObjectKind::Shape).map(|t| t.index).collect();
+    if !shapes.is_empty() {
+        pdfcraft_edit::delete_shapes(doc, page, &shapes)?;
+    }
+    targets.retain(|t| t.kind != ObjectKind::Shape);
     targets.sort_by_key(|t| (t.kind == ObjectKind::Added, std::cmp::Reverse(t.index)));
     targets.dedup();
     let blocks = pdfcraft_edit::text_blocks(doc, page)?;

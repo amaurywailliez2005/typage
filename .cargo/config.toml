@@ -1,6 +1,12 @@
 [alias]
 xtask = "run -p xtask --"
 
+# Typage: link with rust-lld, which ships with the Rust toolchain (no download, works offline).
+# It links the big test binaries and the app much faster than Microsoft's link.exe: compiling
+# every test after a small change went from 1 min 48 s to 1 min 05 s on the author's laptop.
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld.exe"
+
 # WebAssembly SIMD (every current browser has it; there's no runtime detection on wasm). The OCR
 # engine's kernels (rten-simd) and other vectorised code only use it when compiled in.
 [target.wasm32-unknown-unknown]

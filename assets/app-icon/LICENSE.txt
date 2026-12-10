@@ -1,12 +1,11 @@
-PdfCraft app icon (pdfcraft.svg, pdfcraft-small.svg and every file derived from them in this
-directory: pdfcraft-1024.png, pdfcraft.icns, pdfcraft.ico, hicolor/).
+Typage app icon (pdfcraft.svg, pdfcraft-small.svg, pdfcraft-document.svg and every file derived
+from them in this directory: pdfcraft-1024.png, pdfcraft.ico, pdfcraft-document.ico, hicolor/).
+The file names are kept from PDFCraft so the build scripts need no change.
 
-Original artwork made for this project by the project owner, drawn in ArtCraft and vectorised for
-PdfCraft (no third-party material). Licensed like the rest of PdfCraft, under either of
+Original artwork made for Typage (assets/brand/pdf_best-mark.svg), rendered with resvg. It
+replaces PDFCraft's lion icon. Licensed like the rest of Typage, under either of
 
   * Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
   * MIT license (https://opensource.org/licenses/MIT)
 
 at your option.
-
-Regenerate the derived files with packaging/icons.sh.

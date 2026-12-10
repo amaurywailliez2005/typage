@@ -1,111 +1,284 @@
-//! Help ▸ Check for updates and the check at start, through `craft_update`: the flow itself is its
-//! `Updater`; this module supplies the suite and the quit path, and shows the result in
-//! `craft_update`'s `CheckResultDialog`.
+//! Typage's own updates: the check at start and Help ▸ Check for updates ask GitHub for the newest
+//! release of Typage, the person chooses, and the installer of that release (`Typage-Setup.exe`)
+//! is downloaded, compared with the SHA-256 GitHub publishes, and run once the app has closed.
+//! PDFCraft's releases are never asked for: installing one would replace Typage.
 
 #[cfg(not(target_arch = "wasm32"))]
-use craft_update::updater::{Action, CheckSource, Status, Updater};
+use std::path::PathBuf;
 #[cfg(not(target_arch = "wasm32"))]
-use craft_update::{CheckResultDialog, CheckResultResponse};
+use std::sync::{
+    Arc,
+    mpsc::{Receiver, TryRecvError, channel},
+};
+
+#[cfg(not(target_arch = "wasm32"))]
+use craft_update::{Http, Release, Stop};
 
 use crate::PdfCraftApp;
-
-/// Where every PdfCraft release is listed.
-pub const RELEASES_PAGE: &str = "https://github.com/storytold/pdfcraft/releases";
-
-/// Stands in for the network in tests.
 #[cfg(not(target_arch = "wasm32"))]
-pub type UpdateSource = CheckSource;
+use crate::{
+    theme::{self, Tokens},
+    widgets,
+};
+
+/// The GitHub repository Typage is published from.
+pub const REPO: &str = "amaurywailliez2005/Typage";
+/// Where every Typage release is listed.
+pub const RELEASES_PAGE: &str = "https://github.com/amaurywailliez2005/Typage/releases";
+/// The installer's name in every release (`packaging/windows/typage.nsi`).
+pub const SETUP: &str = "Typage-Setup.exe";
+/// Written beside the program by the installer: only such a copy can update itself.
+pub const UNINSTALLER: &str = "Desinstaller.exe";
+/// Makes a copy count as another version, to try an update.
+#[cfg(not(target_arch = "wasm32"))]
+const PRETEND_VAR: &str = "TYPAGE_PRETEND_VERSION";
+
+/// Asks for a newer release (blocking, on its own thread); tests stand in for the network.
+#[cfg(not(target_arch = "wasm32"))]
+pub type UpdateSource = Arc<dyn Fn() -> Result<Option<Release>, String> + Send + Sync>;
+/// Downloads the installer of a release (blocking, on its own thread) and returns where it is.
+#[cfg(not(target_arch = "wasm32"))]
+pub type UpdateDownload = Arc<dyn Fn(&Release, &Stop, &mut dyn FnMut(u64)) -> Result<PathBuf, String> + Send + Sync>;
+
+#[cfg(not(target_arch = "wasm32"))]
+enum Download {
+    Percent(u64),
+    Done(Result<PathBuf, String>),
+}
+
+/// Where the update stands.
+#[cfg(not(target_arch = "wasm32"))]
+enum Step {
+    Idle,
+    /// `asked`: from the Help menu, so the answer shows whatever it is.
+    Checking {
+        answer: Receiver<Result<Option<Release>, String>>,
+        asked: bool,
+    },
+    UpToDate,
+    CheckFailed(String),
+    Offered(Box<Release>),
+    Downloading {
+        release: Box<Release>,
+        news: Receiver<Download>,
+        stop: Arc<Stop>,
+        percent: u64,
+    },
+    DownloadFailed(Box<Release>, String),
+    /// The installer is on disk and runs when the app closes.
+    Ready(PathBuf),
+}
 
 pub(crate) struct Updates {
-    #[cfg(not(target_arch = "wasm32"))]
-    updater: Updater,
     /// The Updates dialog is showing.
     pub(crate) open: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    step: Step,
     /// Ask for a newer release at start, unless Preferences says not to; the desktop app turns
     /// it on, so tests never reach the network.
     #[cfg(not(target_arch = "wasm32"))]
     startup_check: bool,
+    /// Open Typage again after the installation: the app is closing for it.
     #[cfg(not(target_arch = "wasm32"))]
-    check_requested: bool,
-    /// How many times `on_exit` called [`Updates::exiting`].
-    #[cfg(test)]
-    exits: u32,
-    /// Stands in for the close that a finished installation queues in the `Updater`.
-    #[cfg(test)]
-    close_queued: bool,
-}
-
-impl Updates {
-    /// The prompt that offers a newer release, after the check at start or Help ▸ Check for
-    /// updates, is open over the whole window. It isn't the Updates dialog (`open`), and it leaves
-    /// the menus on.
-    pub(crate) fn prompt_open(&self) -> bool {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            self.updater.prompt_open()
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            false
-        }
-    }
+    restart: bool,
+    /// This copy can replace itself (it was put there by the installer).
+    #[cfg(not(target_arch = "wasm32"))]
+    installed: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    source: UpdateSource,
+    #[cfg(not(target_arch = "wasm32"))]
+    download: UpdateDownload,
 }
 
 impl Default for Updates {
     fn default() -> Self {
         Self {
-            #[cfg(not(target_arch = "wasm32"))]
-            updater: Updater::new(&crate::UPDATE_APP, env!("CARGO_PKG_VERSION")),
             open: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            step: Step::Idle,
             #[cfg(not(target_arch = "wasm32"))]
             startup_check: false,
             #[cfg(not(target_arch = "wasm32"))]
-            check_requested: false,
-            #[cfg(test)]
-            exits: 0,
-            #[cfg(test)]
-            close_queued: false,
+            restart: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            installed: cfg!(windows)
+                && std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join(UNINSTALLER).is_file())).unwrap_or(false),
+            #[cfg(not(target_arch = "wasm32"))]
+            source: Arc::new(newer_release),
+            #[cfg(not(target_arch = "wasm32"))]
+            download: Arc::new(download_setup),
         }
     }
 }
 
+/// The version this copy counts as.
+#[cfg(not(target_arch = "wasm32"))]
+fn running_version() -> String {
+    std::env::var(PRETEND_VAR).ok().filter(|v| craft_update::parse_version(v).is_some()).unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned())
+}
+
+/// The client says which program asks and its version, nothing about the person.
+#[cfg(not(target_arch = "wasm32"))]
+fn client() -> Result<Http, String> {
+    Http::new(&format!("Typage/{}", env!("CARGO_PKG_VERSION")))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn newer_release() -> Result<Option<Release>, String> {
+    use craft_update::http::Fetched;
+    match client()?.get_api(&format!("https://api.github.com/repos/{REPO}/releases?per_page=30"), None)? {
+        Fetched::Body { text, .. } => {
+            let latest = craft_update::parse_github_release_list(&text, REPO, false)?;
+            Ok(latest.filter(|release| offers(release, &running_version())))
+        }
+        Fetched::RateLimited { .. } => Err("GitHub's request limit was reached".into()),
+        Fetched::NotModified | Fetched::NotFound => Ok(None),
+    }
+}
+
+/// Whether `release` is newer than `running` and has an installer.
+#[cfg(not(target_arch = "wasm32"))]
+fn offers(release: &Release, running: &str) -> bool {
+    let newer = release.version.as_ref().zip(craft_update::parse_version(running).as_ref()).is_some_and(|(new, old)| craft_update::is_newer(new, old));
+    newer && release.assets.iter().any(|a| a.name == SETUP)
+}
+
+/// Downloads the installer into the temporary folder. The link is this repository's own (the
+/// release reader keeps no other) and a file that doesn't match GitHub's SHA-256 is refused.
+#[cfg(not(target_arch = "wasm32"))]
+fn download_setup(release: &Release, stop: &Stop, percent: &mut dyn FnMut(u64)) -> Result<PathBuf, String> {
+    let asset = release.assets.iter().find(|a| a.name == SETUP).ok_or("the release has no installer")?;
+    let sha256 = asset.sha256.as_deref().ok_or("the release publishes no checksum")?;
+    let version = release.version.as_ref().ok_or("the release has no version")?;
+    let file = std::env::temp_dir().join("Typage-mise-a-jour").join(format!("{version}")).join(SETUP);
+    client()?.download(&asset.url, &file, asset.size, sha256, stop, &mut |transfer| {
+        if let craft_update::http::Transfer::Bytes { done, total } = transfer {
+            percent(done.saturating_mul(100).checked_div(total).unwrap_or(0).min(100));
+        }
+    })?;
+    Ok(file)
+}
+
 impl Updates {
-    /// Starts the helper of an update that waits for the app to exit. Later calls do nothing.
+    /// The Updates dialog covers the pages; it is a dialog like the others (`open`).
+    pub(crate) fn prompt_open(&self) -> bool {
+        false
+    }
+
+    /// The installer to run now that the app closes, and whether it opens Typage again.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn take_install(&mut self) -> Option<(PathBuf, bool)> {
+        match std::mem::replace(&mut self.step, Step::Idle) {
+            Step::Ready(setup) => Some((setup, self.restart)),
+            Step::Downloading { stop, .. } => {
+                stop.pause();
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// The app closes: start the installer, which waits for the program file to be free. Later
+    /// calls do nothing.
     pub(crate) fn exiting(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
-        self.updater.start_pending_update();
-        #[cfg(test)]
-        {
-            self.exits += 1;
+        if let Some((setup, restart)) = self.take_install() {
+            let mut command = std::process::Command::new(&setup);
+            command.args(["/S", "/MAJ"]).env_remove(PRETEND_VAR);
+            if restart {
+                command.arg("/RELANCER");
+            }
+            if let Err(e) = command.spawn() {
+                log::error!("the update's installer didn't start: {e}");
+            }
         }
     }
 
-    /// Draws the startup prompt and returns what it asks for. `can_start` is false while unsaved
-    /// work holds back a ready update.
     #[cfg(not(target_arch = "wasm32"))]
-    fn show_prompt(&mut self, ctx: &egui::Context, can_start: bool) -> Action {
-        #[cfg(test)]
-        if can_start && std::mem::take(&mut self.close_queued) {
-            return Action::Close;
+    fn check(&mut self, ctx: &egui::Context, asked: bool) {
+        // One at a time; an update already found or under way keeps its place.
+        match &mut self.step {
+            Step::Checking { asked: a, .. } => {
+                *a |= asked;
+                return;
+            }
+            Step::Offered(_) | Step::Downloading { .. } | Step::Ready(_) => return,
+            Step::Idle | Step::UpToDate | Step::CheckFailed(_) | Step::DownloadFailed(..) => {}
         }
-        self.updater.show_if(ctx, can_start)
+        let (tx, answer) = channel();
+        let (source, ctx) = (self.source.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(source());
+            ctx.request_repaint();
+        });
+        self.step = Step::Checking { answer, asked };
     }
 
-    /// Asks the next frame that may close to close the app, so that a ready update installs.
     #[cfg(not(target_arch = "wasm32"))]
-    fn queue_close(&mut self) {
-        self.updater.restart_to_update();
-        #[cfg(test)]
-        {
-            self.close_queued = true;
-        }
+    fn start_download(&mut self, ctx: &egui::Context, release: Box<Release>) {
+        let (tx, news) = channel();
+        let stop = Arc::new(Stop::default());
+        let (download, ctx, wanted, asked_to_stop) = (self.download.clone(), ctx.clone(), release.clone(), stop.clone());
+        std::thread::spawn(move || {
+            let mut last = None;
+            let done = download(&wanted, &asked_to_stop, &mut |percent| {
+                if last != Some(percent) {
+                    last = Some(percent);
+                    let _ = tx.send(Download::Percent(percent));
+                    ctx.request_repaint();
+                }
+            });
+            let _ = tx.send(Download::Done(done));
+            ctx.request_repaint();
+        });
+        self.step = Step::Downloading { release, news, stop, percent: 0 };
     }
 
-    /// Takes the close that a finished installation queued, so a save after Cancel does not close
-    /// the app. `show_prompt` draws an open startup prompt, so this is for when none is open.
+    /// Takes the answers of the threads. True once the installer has just become ready.
     #[cfg(not(target_arch = "wasm32"))]
-    fn take_queued_close(&mut self, ctx: &egui::Context) {
-        let _ = self.show_prompt(ctx, true);
+    fn receive(&mut self) -> bool {
+        let next = match &mut self.step {
+            Step::Checking { answer, asked } => {
+                let asked = *asked;
+                let answer = match answer.try_recv() {
+                    Ok(answer) => answer,
+                    Err(TryRecvError::Empty) => return false,
+                    Err(TryRecvError::Disconnected) => Err("the check stopped unexpectedly".into()),
+                };
+                match answer {
+                    Ok(Some(release)) => {
+                        self.open = true;
+                        Step::Offered(Box::new(release))
+                    }
+                    Ok(None) if asked => Step::UpToDate,
+                    Err(e) if asked => Step::CheckFailed(e),
+                    // The check at start says nothing when there is nothing to do: no network is
+                    // an ordinary way to use Typage.
+                    Ok(None) => Step::Idle,
+                    Err(e) => {
+                        log::info!("couldn't check for updates: {e}");
+                        Step::Idle
+                    }
+                }
+            }
+            Step::Downloading { release, news, percent, .. } => {
+                let done = loop {
+                    match news.try_recv() {
+                        Ok(Download::Percent(p)) => *percent = p,
+                        Ok(Download::Done(done)) => break done,
+                        Err(TryRecvError::Empty) => return false,
+                        Err(TryRecvError::Disconnected) => break Err("the download stopped unexpectedly".into()),
+                    }
+                };
+                match done {
+                    Ok(setup) => Step::Ready(setup),
+                    Err(e) => Step::DownloadFailed(release.clone(), e),
+                }
+            }
+            _ => return false,
+        };
+        self.step = next;
+        matches!(self.step, Step::Ready(_))
     }
 }
 
@@ -119,225 +292,230 @@ impl PdfCraftApp {
     /// Replaces the network with `source` (tests).
     #[cfg(not(target_arch = "wasm32"))]
     pub fn set_update_source(&mut self, source: UpdateSource) {
-        self.updates.updater = Updater::new(&crate::UPDATE_APP, env!("CARGO_PKG_VERSION")).with_source(source);
+        self.updates.source = source;
+    }
+
+    /// Counts as an installed copy that gets its installer from `download` (tests).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn set_update_download(&mut self, download: UpdateDownload) {
+        self.updates.download = download;
+        self.updates.installed = true;
+    }
+
+    /// The installer that runs when the app closes, and whether it opens Typage again (tests).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn pending_update(&self) -> Option<(&std::path::Path, bool)> {
+        match &self.updates.step {
+            Step::Ready(setup) => Some((setup, self.updates.restart)),
+            _ => None,
+        }
     }
 
     /// Help ▸ Check for updates: ask for the latest release and show the outcome.
     pub fn check_for_updates(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
         {
+            let Some(ctx) = self.ctx.clone() else { return };
             self.updates.open = true;
-            self.updates.check_requested = true;
+            self.updates.check(&ctx, true);
         }
         #[cfg(target_arch = "wasm32")]
-        {
-            self.open_url(RELEASES_PAGE);
-        }
+        self.open_url(RELEASES_PAGE);
     }
 
-    /// Starts the checks and picks up their answers (each frame).
+    /// Starts the check at start and picks up the answers (each frame).
     pub(crate) fn poll_updates(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let Some(ctx) = self.ctx.clone() else { return };
             // Settled on the first frame: a preference turned on later waits for the next start.
-            let at_start = std::mem::take(&mut self.updates.startup_check) && self.update_check_at_start;
-            let updates = &mut self.updates;
-            if std::mem::take(&mut updates.check_requested) {
-                updates.updater.check_now(&ctx);
-            } else if at_start {
-                updates.updater.check_at_start(&ctx);
+            if std::mem::take(&mut self.updates.startup_check) && self.update_check_at_start {
+                self.updates.check(&ctx, false);
             }
-            updates.updater.tick(&ctx);
+            // The person canceled the question about unsaved work: Typage stays, and the update
+            // installs when they close it themselves.
+            if self.updates.restart && self.close_request.is_none() && !self.allow_quit {
+                self.updates.restart = false;
+            }
+            if self.updates.receive() {
+                self.restart_to_update(&ctx);
+            }
         }
+    }
+
+    /// Closes the app so that the update installs, asking about unsaved work first.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn restart_to_update(&mut self, ctx: &egui::Context) {
+        self.updates.open = false;
+        self.updates.restart = true;
+        self.request_quit(ctx);
     }
 }
 
-/// The startup prompt, and the Updates dialog that answers Help ▸ Check for updates.
+#[cfg(not(target_arch = "wasm32"))]
+enum Answer {
+    Close,
+    Check,
+    Download(Box<Release>),
+    Page(String),
+    Cancel,
+    Restart,
+}
+
+/// The Updates dialog.
 pub(crate) fn dialog(app: &mut PdfCraftApp, ctx: &egui::Context) {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        // The restart helper is scheduled before the app closes, so no update starts over unsaved work.
-        let clean = app.first_dirty().is_none();
-        match app.updates.show_prompt(ctx, clean) {
-            Action::None => {}
-            Action::OpenUrl(url) => app.open_url(&url),
-            Action::Close => {
-                app.request_quit(ctx);
+        // The question about unsaved work comes first.
+        if !app.updates.open || app.close_request.is_some() {
+            return;
+        }
+        let t = Tokens::get(ctx);
+        let mut answer = None;
+        let updates = &app.updates;
+        let modal = widgets::show_modal_sized(ctx, "updates", true, |ui| {
+            ui.set_width(460.0);
+            let title = match &updates.step {
+                Step::Offered(r) | Step::Downloading { release: r, .. } | Step::DownloadFailed(r, _) => {
+                    crate::i18n::fmt(tl!("Typage {version} is available"), &[("version", &r.version_label())])
+                }
+                Step::Ready(_) => tl!("The update is ready").to_owned(),
+                _ => tl!("Updates").to_owned(),
+            };
+            ui.horizontal(|ui| {
+                ui.add(crate::icons::image("cloud", 22.0, t.accent));
+                ui.label(egui::RichText::new(title).font(theme::semibold(16.0)));
+            });
+            ui.add_space(6.0);
+            let (main, other) = body(ui, updates, &t);
+            ui.add_space(14.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if let Some((label, a)) = main
+                    && widgets::pill_button(ui, label, true).clicked()
+                {
+                    answer = Some(a);
+                }
+                if let Some((label, a)) = other
+                    && widgets::pill_button(ui, label, false).clicked()
+                {
+                    answer = Some(a);
+                }
+            });
+        });
+        if answer.is_none() && modal.should_close() {
+            answer = Some(Answer::Close);
+        }
+        match answer {
+            None => {}
+            Some(Answer::Close) => {
+                app.updates.open = false;
+                // A finished answer is not shown twice; a download goes on.
+                if matches!(app.updates.step, Step::UpToDate | Step::CheckFailed(_) | Step::DownloadFailed(..)) {
+                    app.updates.step = Step::Idle;
+                }
             }
-        }
-        // A requested check that found a release is answered by the prompt, not by this dialog.
-        if app.updates.open && !app.updates.check_requested && matches!(app.updates.updater.status(), Status::Idle) {
-            app.updates.open = false;
-        }
-        if app.updates.open {
-            let dialog = CheckResultDialog::new(&crate::UPDATE_APP, env!("CARGO_PKG_VERSION"));
-            let response = dialog.show(ctx, app.updates.updater.status());
-            answer_result(app, ctx, response);
+            Some(Answer::Check) => app.updates.check(ctx, true),
+            Some(Answer::Download(release)) => app.updates.start_download(ctx, release),
+            Some(Answer::Page(url)) => {
+                app.updates.open = false;
+                app.open_url(&url);
+            }
+            Some(Answer::Cancel) => {
+                if let Step::Downloading { release, stop, .. } = std::mem::replace(&mut app.updates.step, Step::Idle) {
+                    stop.cancel();
+                    app.updates.step = Step::Offered(release);
+                }
+                app.updates.open = false;
+            }
+            Some(Answer::Restart) => app.restart_to_update(ctx),
         }
     }
     #[cfg(target_arch = "wasm32")]
     let _ = (app, ctx);
 }
 
-/// Carries out the answer to the Updates dialog.
+/// The text of the dialog for where the update stands, and its main and other button.
 #[cfg(not(target_arch = "wasm32"))]
-fn answer_result(app: &mut PdfCraftApp, ctx: &egui::Context, response: CheckResultResponse) {
-    match response {
-        CheckResultResponse::None => {}
-        CheckResultResponse::Close => {
-            app.updates.open = false;
-            app.updates.updater.dismiss_status();
-        }
-        CheckResultResponse::CheckAgain => app.updates.check_requested = true,
-        CheckResultResponse::RestartToUpdate => restart_to_update(app, ctx),
-    }
-}
+type Buttons = (Option<(&'static str, Answer)>, Option<(&'static str, Answer)>);
 
-/// Restart to Update. With unsaved changes the Updates dialog closes and the quit path asks about
-/// them; Cancel there leaves the update ready. An open startup prompt keeps its own Restart to
-/// Update and save-first note, so the app stays open.
 #[cfg(not(target_arch = "wasm32"))]
-fn restart_to_update(app: &mut PdfCraftApp, ctx: &egui::Context) {
-    if app.first_dirty().is_none() {
-        app.updates.queue_close();
-        return;
+fn body(ui: &mut egui::Ui, updates: &Updates, t: &Tokens) -> Buttons {
+    let wrapped = |ui: &mut egui::Ui, text: &str| ui.add(egui::Label::new(text).wrap());
+    match &updates.step {
+        Step::Idle | Step::Checking { .. } => {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(tl!("Looking for a newer version…"));
+            });
+            (Some((tl!("Close"), Answer::Close)), None)
+        }
+        Step::UpToDate => {
+            wrapped(ui, &crate::i18n::fmt(tl!("Typage is up to date (version {version})."), &[("version", &running_version())]));
+            (Some((tl!("Close"), Answer::Close)), None)
+        }
+        Step::CheckFailed(e) => {
+            wrapped(ui, &crate::i18n::fmt(tl!("Couldn't check for updates: {e}"), &[("e", e)]));
+            (Some((tl!("Try again"), Answer::Check)), Some((tl!("Close"), Answer::Close)))
+        }
+        Step::Offered(release) => {
+            wrapped(ui, &crate::i18n::fmt(tl!("You have version {version}."), &[("version", &running_version())]));
+            let notes = release.notes.trim();
+            if !notes.is_empty() {
+                ui.add_space(6.0);
+                egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| ui.add(egui::Label::new(notes).wrap()));
+            }
+            ui.add_space(8.0);
+            let (note, main) = if updates.installed {
+                (
+                    tl!("Typage closes, updates itself and opens again. It asks about unsaved changes first."),
+                    (tl!("Update and restart"), Answer::Download(release.clone())),
+                )
+            } else {
+                (
+                    tl!("This copy of Typage was not set up by its installer: download the new version from its page."),
+                    (tl!("Open the download page"), Answer::Page(release.html_url.clone())),
+                )
+            };
+            ui.add(egui::Label::new(egui::RichText::new(note).color(t.text_muted).small()).wrap());
+            (Some(main), Some((tl!("Later"), Answer::Close)))
+        }
+        Step::Downloading { percent, .. } => {
+            let text = crate::i18n::fmt(tl!("Downloading the update… {percent} %"), &[("percent", &percent.to_string())]);
+            ui.label(text);
+            ui.add_space(6.0);
+            #[allow(clippy::cast_precision_loss)]
+            ui.add(egui::ProgressBar::new(*percent as f32 / 100.0));
+            (Some((tl!("Keep working"), Answer::Close)), Some((tl!("Cancel"), Answer::Cancel)))
+        }
+        Step::DownloadFailed(release, e) => {
+            wrapped(ui, &crate::i18n::fmt(tl!("The update couldn't be downloaded: {e}"), &[("e", e)]));
+            (Some((tl!("Try again"), Answer::Download(release.clone()))), Some((tl!("Close"), Answer::Close)))
+        }
+        Step::Ready(_) => {
+            wrapped(ui, tl!("It installs when Typage closes."));
+            (Some((tl!("Restart now"), Answer::Restart)), Some((tl!("Later"), Answer::Close)))
+        }
     }
-    app.updates.open = false;
-    app.updates.updater.dismiss_status();
-    if app.updates.updater.prompt_open() {
-        return;
-    }
-    app.updates.take_queued_close(ctx);
-    app.request_quit(ctx);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::CloseRequest;
-    use crate::editing::SaveTarget;
-    use eframe::App as _;
-    use pdfcraft_engine::{Edit, FieldValue};
-    use std::path::PathBuf;
-    use std::sync::Arc;
 
-    /// An app with one open document holding a form, and with `dirty` an unsaved change to it.
-    fn app(dirty: bool) -> PdfCraftApp {
-        let mut app = PdfCraftApp::new();
-        app.open_bytes("source.pdf", None, include_bytes!("../../tests/data/form.pdf").to_vec()).unwrap();
-        if dirty {
-            assert!(app.apply_edit(Edit::SetFieldValue { name: "name".into(), value: FieldValue::Text("Changed".into()) }));
-            assert!(app.first_dirty().is_some());
-        }
-        app.updates.open = true;
-        app
-    }
-
-    /// An app with an unsaved change to a document in a new temporary folder, which Save writes
-    /// without asking where. Returns the document's path too.
-    fn app_with_file(test: &str) -> (PdfCraftApp, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("pdfcraft-ui-updates-{test}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("source.pdf");
-        let bytes = include_bytes!("../../tests/data/form.pdf").to_vec();
-        std::fs::write(&path, &bytes).unwrap();
-        let mut app = PdfCraftApp::new();
-        app.open_bytes("source.pdf", Some(path.to_string_lossy().into_owned()), bytes).unwrap();
-        assert!(app.apply_edit(Edit::SetFieldValue { name: "name".into(), value: FieldValue::Text("Changed".into()) }));
-        app.updates.open = true;
-        (app, path)
-    }
-
-    #[test]
-    fn restart_to_update_with_unsaved_changes_opens_the_save_prompt() {
-        let mut app = app(true);
-        let ctx = egui::Context::default();
-        answer_result(&mut app, &ctx, CheckResultResponse::RestartToUpdate);
-        assert!(!app.updates.open, "the modal Updates dialog closes");
-        assert_eq!(app.close_request, Some(CloseRequest::Quit), "the save prompt opens");
-        assert!(!app.allow_quit);
-        app.resolve_close(&ctx, None);
-        assert!(app.close_request.is_none(), "Cancel closes the prompt");
-        assert!(!app.allow_quit, "Cancel keeps the app open");
-    }
-
-    #[test]
-    fn restart_to_update_with_unsaved_changes_dismisses_the_check_result() {
-        let mut app = app(true);
-        app.set_update_source(Arc::new(|| Ok(None)));
-        let ctx = egui::Context::default();
-        app.updates.updater.check_now(&ctx);
-        assert!(!matches!(app.updates.updater.status(), Status::Idle));
-        answer_result(&mut app, &ctx, CheckResultResponse::RestartToUpdate);
-        assert!(matches!(app.updates.updater.status(), Status::Idle));
-    }
-
-    #[test]
-    fn saving_at_the_restart_prompt_writes_the_file_and_quits() {
-        let (mut app, path) = app_with_file("save");
-        let ctx = egui::Context::default();
-        answer_result(&mut app, &ctx, CheckResultResponse::RestartToUpdate);
-        app.resolve_close(&ctx, Some(true));
-        assert!(app.allow_quit, "the app quits once the document is saved");
-
-        let mut reopened = PdfCraftApp::new();
-        reopened.open_bytes("source.pdf", Some(path.to_string_lossy().into_owned()), std::fs::read(&path).unwrap()).unwrap();
-        let doc = reopened.session.get(reopened.views[0].id).unwrap();
-        let name = doc.form.iter().find(|f| f.name == "name").and_then(|f| f.value.first().cloned());
-        assert_eq!(name.as_deref(), Some("Changed"), "the change is in the file");
-        let _ = std::fs::remove_dir_all(path.parent().unwrap());
-    }
-
-    #[test]
-    fn saving_after_canceling_the_restart_keeps_the_app_open() {
-        let (mut app, path) = app_with_file("cancel");
-        app.updates.close_queued = true;
-        let ctx = egui::Context::default();
-        answer_result(&mut app, &ctx, CheckResultResponse::RestartToUpdate);
-        app.resolve_close(&ctx, None);
-        assert!(app.save_active(SaveTarget::InPlace));
-        assert!(app.first_dirty().is_none());
-        dialog(&mut app, &ctx);
-        assert!(!app.allow_quit, "the save does not close the app");
-        assert!(app.close_request.is_none());
-        let _ = std::fs::remove_dir_all(path.parent().unwrap());
-    }
-
-    #[test]
-    fn restart_to_update_with_nothing_unsaved_leaves_the_close_to_the_updater() {
-        let mut app = app(false);
-        let ctx = egui::Context::default();
-        answer_result(&mut app, &ctx, CheckResultResponse::RestartToUpdate);
-        assert!(app.updates.open, "the dialog stays until the updater closes the app");
-        assert!(app.close_request.is_none());
-        assert!(!app.allow_quit);
-        dialog(&mut app, &ctx);
-        assert!(app.allow_quit, "the next frame closes the app");
-    }
-
-    #[test]
-    fn restart_to_update_with_the_startup_prompt_open_leaves_the_app_open() {
-        let mut app = app(true);
-        app.updates.updater.offer(craft_update::Release {
-            tag: "v99.0.0".into(),
-            version: craft_update::parse_version("99.0.0"),
-            name: "PdfCraft 99.0.0".into(),
-            html_url: "https://github.com/storytold/pdfcraft/releases/tag/v99.0.0".into(),
+    fn release(tag: &str, setup: &str) -> Release {
+        Release {
+            tag: tag.into(),
+            version: craft_update::parse_version(tag),
+            assets: vec![craft_update::Asset { name: setup.into(), ..Default::default() }],
             ..Default::default()
-        });
-        assert!(app.updates.updater.prompt_open());
-        answer_result(&mut app, &egui::Context::default(), CheckResultResponse::RestartToUpdate);
-        assert!(!app.updates.open, "the result dialog closes");
-        assert!(app.updates.updater.prompt_open(), "the prompt stays");
-        assert!(app.close_request.is_none(), "the prompt carries the restart");
+        }
     }
 
     #[test]
-    fn on_exit_calls_the_update_exit_hook_once() {
-        let mut app = PdfCraftApp::new();
-        app.on_exit(None);
-        assert_eq!(app.updates.exits, 1);
+    fn only_a_newer_release_with_an_installer_is_offered() {
+        assert!(offers(&release("v1.2.0", SETUP), "1.1.9"));
+        assert!(!offers(&release("v1.2.0", SETUP), "1.2.0"));
+        assert!(!offers(&release("v1.2.0", SETUP), "1.10.0"));
+        assert!(!offers(&release("v1.2.0", "notes.txt"), "1.1.9"));
     }
 }

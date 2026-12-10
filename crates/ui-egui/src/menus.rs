@@ -21,7 +21,7 @@ use crate::{PdfCraftApp, RightPanel};
 pub(super) mod tab_context;
 
 /// The app's name in the menus the layouts write (About, Hide, Quit).
-pub(crate) const APP_NAME: &str = "PdfCraft";
+pub(crate) const APP_NAME: &str = "Typage";
 
 /// The top bar's width after the menus: the mode tabs, the search box and the buttons.
 const ROW_AFTER_MENUS: f32 = 720.0;
@@ -67,6 +67,7 @@ const EXTRA: &[(&str, &str, Option<Shortcut>)] = &[
 /// View ▸ Side panels: the panel, its id in [`PANEL`] commands and its English label.
 const PANELS: &[(RightPanel, &str, &str)] = &[
     (RightPanel::Comments, "comments", "Comments"),
+    (RightPanel::Typst, "typst", "Typst annotations"),
     (RightPanel::Bookmarks, "bookmarks", "Bookmarks"),
     (RightPanel::Pages, "pages", "Pages"),
     (RightPanel::Fields, "fields", "Fields"),
@@ -228,13 +229,19 @@ const SIGN: &[&str] = &[
 ];
 const WINDOW: &[&str] = &["view.next_tab", "view.previous_tab"];
 const HELP: &[&str] =
-    &["help.shortcuts", SEP, "help.app_page", "help.github", "help.website", "help.discord", SEP, "help.check_updates", SEP, "help.about"];
+    &["help.shortcuts", SEP, "help.check_updates", "help.github", SEP, "help.about"];
 
 /// A registry shortcut as a craft-keymap chord: `command` is ⌘ (Ctrl elsewhere) and `mac_ctrl`
 /// the Control key on macOS. `None` for a key craft-keymap doesn't name.
 pub(crate) fn chord(s: Shortcut) -> Option<Chord> {
     let key = Key::parse(s.key)?;
     Some(Chord::new(Mods { cmd: s.command, ctrl: s.mac_ctrl, alt: false, shift: s.shift }, key))
+}
+
+/// A key the person chose ([`crate::keymap`]) as a craft-keymap chord, Alt included.
+pub(crate) fn binding_chord(b: crate::keymap::Binding) -> Option<Chord> {
+    let key = Key::parse(b.key.symbol_or_name()).or_else(|| Key::parse(b.key.name()))?;
+    Some(Chord::new(Mods { cmd: b.command, ctrl: b.mac_ctrl, alt: b.alt, shift: b.shift }, key))
 }
 
 fn extra(id: &str) -> Option<&'static (&'static str, &'static str, Option<Shortcut>)> {
@@ -387,18 +394,20 @@ impl PdfCraftApp {
     /// menu-only one. Radio and check items get their kind here, their state from
     /// [`PdfCraftApp::menu_state`].
     fn menu_item(&self, id: &'static str, label: Option<&str>, mac: bool) -> Node {
+        let copy = || (id == "edit.copy").then_some(crate::commands::COPY).and_then(chord);
         let (english, shortcut) = match commands::command(id) {
             Some(spec) => {
                 let current = commands::current_label(spec, &self.session, self.active_ids().map(|(_, doc)| doc));
-                (crate::i18n::menu_label(id, &current), spec.shortcut_for(mac).or((id == "edit.copy").then_some(crate::commands::COPY)))
+                // Typage: the key the person chose for it, if any (Help ▸ Keyboard shortcuts).
+                (crate::i18n::menu_label(id, &current), self.keymap.binding(spec, mac).and_then(binding_chord).or_else(copy))
             }
             None => match extra(id) {
-                Some((_, label, shortcut)) => (tl!(label).to_owned(), *shortcut),
+                Some((_, label, shortcut)) => (tl!(label).to_owned(), shortcut.and_then(chord)),
                 None => (id.to_owned(), None),
             },
         };
         let mut item = Item::new(id, label.map_or(english, str::to_owned));
-        if let Some(c) = shortcut.and_then(chord) {
+        if let Some(c) = shortcut {
             item = item.shortcut(c);
         }
         if matches!(id, "view.layout.single" | "view.layout.two_up") || THEMES.contains(&id) {

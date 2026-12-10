@@ -60,6 +60,7 @@ pub mod signature_scan;
 mod sources;
 pub mod spooler;
 mod stamp_preview;
+mod typst_preview;
 #[cfg(test)]
 mod test_hooks;
 pub mod text_fonts;
@@ -82,6 +83,8 @@ pub use rich_copy::RichCopy;
 pub use signature_image::{ImageSignaturePreview, SignatureImage};
 pub use signature_scan::{PhotoRect, ScanError, SignaturePhoto, Turn};
 pub use stamp_preview::{CommentLayer, StampPreview};
+pub use pdfcraft_typst as typst;
+pub use typst_preview::{TypstPreview, typst_corner, typst_preview, typst_rect};
 pub use text_preview::{TextEditPreview, UnmarkedPages};
 
 pub use pdfcraft_organize::{
@@ -171,7 +174,7 @@ use pictures::{embed_image, fit_picture, mark_source, model_poster};
 use protection::unrestricted;
 pub use protection::{Changes, Printing, Protection, SecuritySummary};
 pub use rename::{RenameError, new_file_name, rename_target};
-pub use session::Session;
+pub use session::{Session, TypstLayout, TypstNote};
 pub use sources::{CombineSource, Combined, combine_source_check, office_to_pdf, source_page_count};
 use sources::{open_source, open_source_with};
 #[cfg(test)]
@@ -210,3 +213,5 @@ mod document_actions_tests;
 mod link_javascript_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod typst_tests;

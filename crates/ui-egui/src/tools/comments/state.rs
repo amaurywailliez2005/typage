@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use super::geometry::{corner_ratio, frame, is_markup, resized};
+use super::geometry::{corner_ratio, frame, is_markup, resized_shape};
 use super::{Annotation, CommentPrefs, CommentTool, DocInfo, Edit, PagePointer, PageXform, Pos2, QuickTool, Rect, pos2, vec2};
 use crate::page_keys::PageKeys;
 
@@ -26,7 +26,8 @@ pub enum Gesture {
     /// Moving a comment, from the press position on screen.
     Move { page: usize, index: usize, from: Pos2 },
     /// Resizing a comment by one of its handles: (dx, dy) ∈ {-1, 0, 1}² says which sides move.
-    Resize { page: usize, index: usize, handle: (i8, i8), from: Pos2, aspect_ratio: Option<f32> },
+    /// `whole`: every handle keeps `aspect_ratio`, the sides too (a Typst annotation is a picture).
+    Resize { page: usize, index: usize, handle: (i8, i8), from: Pos2, aspect_ratio: Option<f32>, whole: bool },
     /// Dragging point `point` of a line, connected lines, a polygon or a cloud (its `points`
     /// before the drag, in user space) to where the pointer is.
     Reshape { page: usize, index: usize, point: usize, points: Vec<[f64; 2]> },
@@ -198,6 +199,23 @@ pub struct CommentView {
     pub props_request: Option<(usize, usize)>,
     /// Make Current Properties Default was asked for: (page, index).
     pub default_request: Option<(usize, usize)>,
+    /// Typage: the Typst annotations of the document (page, index), read again when its
+    /// generation changes, and the generation they were read at.
+    pub typst_marks: Vec<(usize, usize)>,
+    /// Typage: the same annotations with their code and linked passage, for the Typst panel and
+    /// the lines drawn from passages to them.
+    pub typst_notes: Vec<pdfcraft_engine::TypstNote>,
+    /// Typage: draw the lines from linked passages (Preferences ▸ Typst annotations).
+    pub typst_links_shown: bool,
+    /// Typage: Typst note on selected words: the page, where the annotation goes, the passage's
+    /// rectangle and its quads (user space).
+    pub typst_link_request: Option<(usize, [f64; 2], [f64; 4], Vec<[f64; 8]>)>,
+    pub typst_generation: Option<u64>,
+    /// Typage: the Typst editor's drawing, shown live on the page where the annotation goes:
+    /// its page, its rectangle (user space), the drawing, and the annotation it replaces.
+    pub typst_live: Option<(usize, [f32; 4], egui::TextureId, Option<usize>)>,
+    /// Typage: Edit Typst code (false) or Export as SVG (true) was asked for: (page, index, svg).
+    pub typst_request: Option<(usize, usize, bool)>,
     /// A file attachment comment's file was asked for: (page, index, open it in a new tab
     /// rather than save it).
     pub attachment_request: Option<(usize, usize, bool)>,
@@ -765,8 +783,8 @@ impl PageCx<'_> {
         }
         match (gesture, pointer) {
             (Some(Gesture::Move { page, index, from }), Some(p)) if (*page, *index) == (self.page, a.index) => r.translate(p - *from),
-            (Some(Gesture::Resize { page, index, handle, from, aspect_ratio }), Some(p)) if (*page, *index) == (self.page, a.index) => {
-                resized(r, *handle, p - *from, corner_ratio(r, *aspect_ratio, shift))
+            (Some(Gesture::Resize { page, index, handle, from, aspect_ratio, whole }), Some(p)) if (*page, *index) == (self.page, a.index) => {
+                resized_shape(r, *handle, p - *from, corner_ratio(r, *aspect_ratio, shift), *whole)
             }
             _ => r,
         }

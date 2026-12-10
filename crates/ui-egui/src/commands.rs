@@ -65,7 +65,7 @@ pub(crate) fn command_modifier_label(ctx: &egui::Context) -> &'static str {
 
 /// How a registered command's shortcut is written on this platform ("" without one).
 pub(crate) fn command_shortcut_label(ctx: &egui::Context, id: &str) -> String {
-    commands::command(id).and_then(|c| c.shortcut_for(mac_shortcuts(ctx))).map(|s| shortcut_label(ctx, s)).unwrap_or_default()
+    crate::keymap::current(ctx).binding_of(id, mac_shortcuts(ctx)).map(|b| b.label(ctx)).unwrap_or_default()
 }
 
 /// A translated tooltip with a `{key}` placeholder, filled with `s` as written on this platform:
@@ -589,6 +589,12 @@ impl PdfCraftApp {
                 self.quick_tool = crate::QuickTool::Link;
                 self.notify_tr("Drag a rectangle to create a link; double-click a link to edit it");
             }
+            "comment.typst" => {
+                self.quick_tool = crate::QuickTool::Typst;
+                self.notify_tr("Click on the page where the Typst annotation goes");
+            }
+            "comment.typst_edit" => self.typst_command(false),
+            "comment.typst_svg" => self.typst_command(true),
             "edit.links_from_urls" => self.links_from_urls(),
             "edit.remove_links" => self.remove_all_links(),
             "comment.import" => self.import_comments_dialog(),
@@ -853,16 +859,18 @@ impl PdfCraftApp {
         }
     }
 
-    /// Run the registered keyboard shortcuts (more specific combinations first).
+    /// Run the registered keyboard shortcuts (more specific combinations first), with the keys the
+    /// person chose in Help ▸ Keyboard shortcuts.
     pub(crate) fn registry_shortcuts(&mut self, ctx: &egui::Context) {
-        use egui::{Key, KeyboardShortcut, Modifiers};
+        use egui::KeyboardShortcut;
         // Buttons also own keyboard focus for Tab/Enter activation, but they must not
         // suppress document shortcuts. Text editors retain their own undo/redo handling.
         let typing = ctx.text_edit_focused();
         let mac = mac_shortcuts(ctx);
-        let mut specs: Vec<_> = COMMANDS.iter().filter_map(|c| c.shortcut_for(mac).map(|s| (c, s))).collect();
-        specs.sort_by_key(|(_, s)| std::cmp::Reverse(s.modifier_count()));
-        for (spec, s) in specs {
+        let keymap = self.keymap.clone();
+        let mut specs: Vec<_> = COMMANDS.iter().filter_map(|c| keymap.binding(c, mac).map(|b| (c, b))).collect();
+        specs.sort_by_key(|(_, b)| std::cmp::Reverse(b.modifier_count()));
+        for (spec, b) in specs {
             // Keep the canvas's silent no-op when there is no previous/next view to visit.
             if matches!(spec.id, "view.previous_view" | "view.next_view") && !self.command_enabled(spec) {
                 continue;
@@ -884,21 +892,16 @@ impl PdfCraftApp {
             if typing && !spec.in_text && !page_box {
                 continue;
             }
-            let Some(key) = Key::from_name(s.key) else { continue };
-            if ctx.input(|i| altgr_pressed(i, key)) {
+            // Typage: a key chosen without Ctrl or Alt (a letter, say) is typing's while a text
+            // field, a form field or something over the pages has the keyboard.
+            if b.plain() && (typing || ctx.egui_wants_keyboard_input() || self.page_keys.over()) {
                 continue;
             }
-            let mut m = Modifiers::NONE;
-            if s.command {
-                m |= Modifiers::COMMAND;
+            // AltGr (Ctrl+Alt on Windows) types characters: only a key chosen with Alt takes it.
+            if !b.alt && ctx.input(|i| altgr_pressed(i, b.key)) {
+                continue;
             }
-            if s.shift {
-                m |= Modifiers::SHIFT;
-            }
-            if s.mac_ctrl {
-                m |= Modifiers::CTRL;
-            }
-            if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(m, key))) {
+            if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(b.modifiers(), b.key))) {
                 self.dispatch_command(ctx, spec.id);
             }
         }

@@ -2,9 +2,9 @@
 //! shows each tab.
 //!
 //! Every tab is a [`DocView`](crate::DocView) in `PdfCraftApp::views`, and its [`Place`] says where
-//! it shows. The window's tab strip holds the [`Place::Main`] tabs; split view adds a second pane,
-//! to the right or below, with a small strip of its own ([`Place::Second`]). Each pane shows the
-//! tab of it that was active last, and `PdfCraftApp::active` is the tab of the pane last clicked:
+//! it shows. Split view adds a second pane, to the right or below ([`Place::Second`]). The window's
+//! one tab strip holds the tabs of both, those of the second pane last and in a colour of their
+//! own, and the one floating toolbar serves both. Each pane shows the tab of it that was active last, and `PdfCraftApp::active` is the tab of the pane last clicked:
 //! menus, keyboard shortcuts and the side panels act on it.
 //!
 //! One document can show in both panes at once (page 2 beside page 40): two views with one
@@ -73,9 +73,8 @@ impl Split {
 
 /// How far the divider between the panes may go, as a share of the page area.
 const FRACTION: std::ops::RangeInclusive<f32> = 0.15..=0.85;
-/// The divider's width, and the height of the second pane's tab strip.
+/// The divider's width.
 const DIVIDER: f32 = 1.0;
-const PANE_STRIP: f32 = 30.0;
 
 /// Where a dragged tab goes if it is let go now.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -99,24 +98,17 @@ pub struct Panes {
     focus: Place,
     /// The main tab strip and the page area, last frame.
     pub(crate) main_strip: Option<Rect>,
+    /// Where each pane's tabs lay along that strip, last frame (main, second), while split.
+    pub(crate) tab_groups: Option<(egui::Rangef, egui::Rangef)>,
     pub(crate) page_rect: Option<Rect>,
     /// Each open document's edit generation as last seen.
     generations: HashMap<DocId, u64>,
     /// The pane being drawn now (for what belongs to one pane only).
     pub(crate) drawing: Place,
+    /// Typage: a file being opened to show beside the current one (its path).
+    pub(crate) beside: Option<String>,
     /// Where a dragged tab would land, painted over the page area this frame.
     pub(crate) drop_hint: Option<Rect>,
-}
-
-impl Panes {
-    /// An egui id for something drawn once per pane (the floating tools bar): the main pane keeps
-    /// the plain id.
-    pub(crate) fn area_id(&self, name: &'static str) -> egui::Id {
-        match self.drawing {
-            Place::Main => egui::Id::unique(name),
-            place => egui::Id::unique((name, place)),
-        }
-    }
 }
 
 /// The two panes and the divider between them, in `area`.
@@ -140,6 +132,13 @@ fn layout(area: Rect, split: Split) -> (Rect, Rect, Rect) {
 }
 
 impl PdfCraftApp {
+    /// The pane that draws the floating toolbar: there is one for both panes, in the first unless
+    /// that shows no pages (Home, Combine files, Organize) or a document that hides its toolbars.
+    pub(crate) fn toolbar_place(&self) -> Place {
+        let shows = |p: Place| self.pane_front(p).and_then(|i| self.views.get(i)).is_some_and(|v| !v.organize && !v.interface.hidden.toolbar);
+        if self.panes.split.is_some() && !shows(Place::Main) && shows(Place::Second) { Place::Second } else { Place::Main }
+    }
+
     /// The tabs shown in `place`, in their strip's order (indexes into `views`).
     pub fn tabs_in(&self, place: Place) -> Vec<usize> {
         self.views.iter().enumerate().filter(|(_, v)| v.pane.place == place).map(|(i, _)| i).collect()
@@ -205,6 +204,11 @@ impl PdfCraftApp {
     /// view, the views of a document changed through another view catch up, and the active tab
     /// becomes its pane's latest.
     pub(crate) fn settle_panes(&mut self) {
+        // Typage: the file picked to go beside the current one has opened.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.panes.beside.is_some() && self.views.iter().any(|v| !v.pane.placed) {
+            self.place_beside();
+        }
         let split = self.panes.split.is_some();
         let focus = if split { self.panes.focus } else { Place::Main };
         for v in &mut self.views {
@@ -352,6 +356,43 @@ impl PdfCraftApp {
         }
     }
 
+    /// Typage: show tab `index` in the second pane, beside the tab the main one shows (split
+    /// view starts when it is off).
+    pub fn show_beside(&mut self, index: usize) {
+        self.settle_panes();
+        self.move_tab_to(index, Place::Second);
+    }
+
+    /// Typage: the rail's Split button: the document shown last before this one goes beside it, or
+    /// the same one twice when no other is open; again, back to a single view.
+    pub fn split_in_one_click(&mut self) {
+        self.settle_panes();
+        let front = self.pane_front(Place::Main);
+        let other = self.tabs_in(Place::Main).into_iter().filter(|i| Some(*i) != front).max_by_key(|&i| (self.views[i].pane.shown_seq, i));
+        match other {
+            Some(i) if self.panes.split.is_none() && front.is_some() => self.show_beside(i),
+            _ => self.toggle_split(),
+        }
+    }
+
+    /// Typage: open the PDF at `path` beside the current one. It may open on a worker: its tab
+    /// goes to the second pane once it is there ([`Self::settle_panes`]).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn open_beside(&mut self, path: &str) {
+        self.panes.beside = Some(path.to_owned());
+        self.open_path(path);
+        self.place_beside();
+    }
+
+    /// Move the tab of the file opened by [`Self::open_beside`] to the second pane, if it is open.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn place_beside(&mut self) {
+        if let Some(i) = self.panes.beside.as_deref().and_then(|path| self.tab_showing(path)) {
+            self.panes.beside = None;
+            self.move_tab_to(i, Place::Second);
+        }
+    }
+
     /// End split view: the second pane's tabs join the main strip, except second views of
     /// documents the main pane has open already, which close.
     pub fn unsplit(&mut self) {
@@ -434,8 +475,13 @@ impl PdfCraftApp {
     /// half of a page area that isn't split, or else its own strip (as before split view, the
     /// tab moves along the strip wherever it is let go).
     pub(crate) fn drop_target(&self, pos: Pos2, from: Place) -> TabDrop {
-        if from != Place::Main && self.panes.main_strip.is_some_and(|r| r.contains(pos)) {
-            return TabDrop::Pane(Place::Main);
+        // Both panes' tabs lie along the one strip: let go there, the tab joins the nearer ones.
+        if self.panes.main_strip.is_some_and(|r| r.contains(pos))
+            && let Some((main, second)) = self.panes.tab_groups
+        {
+            let far = |r: egui::Rangef| (r.min - pos.x).max(pos.x - r.max).max(0.0);
+            let near = if far(second) < far(main) { Place::Second } else { Place::Main };
+            return if near == from { TabDrop::Strip } else { TabDrop::Pane(near) };
         }
         let Some(page) = self.panes.page_rect.filter(|r| r.contains(pos)) else { return TabDrop::Strip };
         match self.panes.split {
@@ -538,8 +584,9 @@ fn main_pane(app: &mut PdfCraftApp, main: Option<usize>, ui: &mut egui::Ui) {
 }
 
 /// Whether a press this frame began in `rect` on the page area itself, or on one of the floating
-/// bars of the view drawn there (not on a dialog, menu or panel over it).
-fn pressed_in(ui: &egui::Ui, rect: Rect, place: Place, view: Option<&crate::DocView>) -> bool {
+/// bars of the view drawn there (not on a dialog, menu or panel over it, nor on the toolbar,
+/// which serves both panes and leaves the active one as it is).
+fn pressed_in(ui: &egui::Ui, rect: Rect, view: Option<&crate::DocView>) -> bool {
     let Some(pos) = ui.input(|i| if i.pointer.any_pressed() { i.pointer.press_origin() } else { None }) else { return false };
     if !rect.contains(pos) {
         return false;
@@ -547,15 +594,14 @@ fn pressed_in(ui: &egui::Ui, rect: Rect, place: Place, view: Option<&crate::DocV
     match ui.ctx().layer_id_at(pos) {
         None => true,
         Some(layer) => {
-            let quick = if place == Place::Main { egui::Id::unique("quick-bar") } else { egui::Id::unique(("quick-bar", place)) };
             layer == ui.layer_id()
-                || [quick, egui::Id::unique("camera-bar")].contains(&layer.id)
+                || layer.id == egui::Id::unique("camera-bar")
                 || view.is_some_and(|v| egui::Id::unique(("find-bar", v.view_key())) == layer.id)
         }
     }
 }
 
-/// Split view: the main pane, the divider and the second pane with its strip. A press in a pane
+/// Split view: the main pane, the divider and the second pane. A press in a pane
 /// makes it the active one before it is drawn, so the click acts there.
 fn split_area(app: &mut PdfCraftApp, split: Split, main: Option<usize>, second: usize, ui: &mut egui::Ui) {
     let t = Tokens::get(ui.ctx());
@@ -563,9 +609,9 @@ fn split_area(app: &mut PdfCraftApp, split: Split, main: Option<usize>, second: 
     let (first, divider, other) = layout(area, split);
     if !app.modal_open() && !app.palette_open {
         // (While Home shows in the main pane, a click there stays on Home.)
-        if main.is_some() && pressed_in(ui, first, Place::Main, main.and_then(|i| app.views.get(i))) {
+        if main.is_some() && pressed_in(ui, first, main.and_then(|i| app.views.get(i))) {
             app.activate_place(Place::Main);
-        } else if pressed_in(ui, other, Place::Second, app.views.get(second)) {
+        } else if pressed_in(ui, other, app.views.get(second)) {
             app.activate_place(Place::Second);
         }
     }
@@ -590,24 +636,17 @@ fn split_area(app: &mut PdfCraftApp, split: Split, main: Option<usize>, second: 
     pane(app, ui, other, Place::Second, Some(second), active == Some(Place::Second));
 }
 
-/// One pane of split view: the second has its own tab strip above its page area.
+/// One pane of split view, with a line along its top in its tabs' colour.
 fn pane(app: &mut PdfCraftApp, ui: &mut egui::Ui, rect: Rect, place: Place, front: Option<usize>, active: bool) {
     let t = Tokens::get(ui.ctx());
     let salt = if place == Place::Second { "second-pane" } else { "main-pane" };
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).id_salt(salt));
     child.set_clip_rect(rect.intersect(ui.clip_rect()));
-    let body = if place == Place::Second {
-        let strip = Rect::from_min_size(rect.min, vec2(rect.width(), PANE_STRIP));
-        crate::chrome::pane_tab_strip(app, &mut child, strip, place);
-        Rect::from_min_max(egui::pos2(rect.left(), strip.bottom()), rect.max)
-    } else {
-        rect
-    };
-    // The strip may have closed or moved a tab just now: look the pane's tab up again (a pane
-    // left empty ends split view next frame).
+    // The first pane may have closed a tab just now: look the second's up again (a pane left
+    // empty ends split view next frame).
     let front = if place == Place::Second { app.pane_front(place) } else { front.filter(|&i| i < app.views.len()) };
-    let mut body_ui = child.new_child(egui::UiBuilder::new().max_rect(body).id_salt("body"));
-    body_ui.set_clip_rect(body.intersect(ui.clip_rect()));
+    let mut body_ui = child.new_child(egui::UiBuilder::new().max_rect(rect).id_salt("body"));
+    body_ui.set_clip_rect(rect.intersect(ui.clip_rect()));
     app.panes.drawing = place;
     match (place, front) {
         (Place::Main, _) => main_pane(app, front, &mut body_ui),
@@ -615,13 +654,17 @@ fn pane(app: &mut PdfCraftApp, ui: &mut egui::Ui, rect: Rect, place: Place, fron
         (Place::Second, None) => {}
     }
     app.panes.drawing = Place::Main;
-    // The active pane is marked along its top edge, on the pane's own layer after its pages: over
+    // Each pane is marked along its top edge in its tabs' colour, the active one at full strength, on the pane's own layer after its pages: over
     // them, and under every menu, popup and floating bar (#7010). A layer of its own, which no
     // area owns, is drawn after every area of its order, so the line crossed open menus.
-    if active {
-        let edge = Rect::from_min_size(rect.min, vec2(rect.width(), 2.0));
-        child.painter().rect_filled(edge, 0.0, t.accent);
-    }
+    let edge = Rect::from_min_size(rect.min, vec2(rect.width(), 2.0));
+    child.painter().rect_filled(edge, 0.0, mark(&t, place, active));
+}
+
+/// The colour of `place`'s tabs and edge in split view, faded while the other pane is the active one.
+pub(crate) fn mark(t: &Tokens, place: Place, active: bool) -> egui::Color32 {
+    let color = if place == Place::Second { t.accent_second } else { t.accent };
+    if active { color } else { t.titlebar.lerp_to_gamma(color, 0.65) }
 }
 
 #[cfg(test)]

@@ -151,6 +151,17 @@ pub(crate) fn context_menu(
                 action = delete_selected(&mut view.comments, info).map(|e| CanvasAction::Edit(Box::new(e)));
                 ui.close();
             }
+            // Typage: a Typst annotation opens its code again, or is saved as an SVG drawing.
+            if view.comments.typst_marks.contains(&(page, index)) {
+                if ui.add_enabled(allowed, egui::Button::new(tl!("Edit Typst code…"))).clicked() {
+                    view.comments.typst_request = Some((page, index, false));
+                    ui.close();
+                }
+                if ui.button(tl!("Export as SVG…")).clicked() {
+                    view.comments.typst_request = Some((page, index, true));
+                    ui.close();
+                }
+            }
             if ui.add_enabled(allowed, egui::Button::new(tl!("Properties…"))).clicked() {
                 action = Some(CanvasAction::Properties(page, index));
                 ui.close();

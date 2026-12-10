@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Typage mark: a page with a folded corner, a large T (Typst, typing) and a dark badge holding
+       a summation sign (formulas). Original artwork for Typage, MIT OR Apache-2.0. -->
+  <rect width="512" height="512" rx="112" fill="#b3202e"/>
+  <path d="M146 84h162l78 78v264a18 18 0 0 1-18 18H146a18 18 0 0 1-18-18V102a18 18 0 0 1 18-18z" fill="#ffffff"/>
+  <path d="M308 84v60a18 18 0 0 0 18 18h60z" fill="#f2b6bc"/>
+  <path d="M168 190h168v38h-65v176h-38V228h-65z" fill="#b3202e"/>
+  <circle cx="382" cy="388" r="84" fill="#2b2d42" stroke="#b3202e" stroke-width="14"/>
+  <path d="M342 336h82v22h-50l34 30-34 30h52v22h-84v-20l38-32-38-32z" fill="#ffffff"/>
+</svg>

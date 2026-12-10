@@ -29,6 +29,41 @@ pub(crate) struct ObjectSelection {
     /// A paragraph (page, block) to select once the document is at hand: Esc in the inline
     /// editor asks for it, and the next `prepare` selects it.
     select_paragraph: Option<(usize, usize)>,
+    /// Typage: what a click, an area and Select all take (text only, images only, everything).
+    filter: ObjectFilter,
+}
+
+/// Typage: what Edit a PDF selects. Lines, frames and backgrounds only with Everything, so they
+/// don't get in the way of picking text and pictures otherwise.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ObjectFilter {
+    #[default]
+    TextAndImages,
+    Text,
+    Images,
+    Everything,
+}
+
+impl ObjectFilter {
+    /// Each choice and its name.
+    pub(crate) const CHOICES: [(Self, &'static str); 4] = [
+        (Self::TextAndImages, "Text and images"),
+        (Self::Text, "Text only"),
+        (Self::Images, "Images only"),
+        (Self::Everything, "Everything, lines and backgrounds included"),
+    ];
+
+    /// Whether `o` can be selected with this choice.
+    pub(crate) fn keeps(self, o: &EditableObject) -> bool {
+        let shape = o.target.kind == ObjectKind::Shape;
+        let text = o.content_type == "text";
+        match self {
+            Self::TextAndImages => !shape,
+            Self::Text => text,
+            Self::Images => !text && !shape,
+            Self::Everything => true,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -182,11 +217,29 @@ impl ObjectSelection {
 
     /// The objects of `page` that can be selected together, as `doc.editable_objects` lists them, or
     /// why they can't be.
+    /// Typage: only those the selection choice ([`ObjectFilter`]) takes.
     pub(crate) fn inventory(&mut self, doc: &Document, page: usize) -> Result<Vec<EditableObject>, String> {
         if self.cache.len() >= 8 && !self.cache.contains_key(&page) {
             self.cache.clear();
         }
-        self.cache.entry(page).or_insert_with(|| doc.editable_objects(page)).clone()
+        let filter = self.filter;
+        self.cache.entry(page).or_insert_with(|| doc.editable_objects(page)).clone().map(|all| all.into_iter().filter(|o| filter.keeps(o)).collect())
+    }
+
+    /// Typage: what a click, an area and Select all take.
+    pub(crate) fn filter(&self) -> ObjectFilter {
+        self.filter
+    }
+
+    /// Typage: change what is selected; what the new choice doesn't take leaves the selection.
+    pub(crate) fn set_filter(&mut self, filter: ObjectFilter) {
+        if filter != self.filter {
+            self.filter = filter;
+            self.selected.retain(|o| filter.keeps(o));
+            if self.selected.is_empty() {
+                self.clear();
+            }
+        }
     }
 }
 
@@ -262,7 +315,7 @@ pub(crate) fn hit(view: &DocView, xf: &PageXform, info: &DocInfo, page: usize, o
 /// page-sized background picture does not hide editable labels or added notes, and within each
 /// kind the last, as the single-item tools take it.
 fn object_at(xf: &PageXform, info: &DocInfo, page: usize, objects: &[EditableObject], p: Pos2) -> Option<ObjectTarget> {
-    [ObjectKind::Added, ObjectKind::Text, ObjectKind::Image]
+    [ObjectKind::Added, ObjectKind::Text, ObjectKind::Image, ObjectKind::Shape]
         .into_iter()
         .find_map(|kind| objects.iter().rev().find(|o| o.target.kind == kind && screen(xf, info, page, o).expand(2.0).contains(p)))
         .map(|o| o.target)

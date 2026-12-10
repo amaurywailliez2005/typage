@@ -20,6 +20,8 @@ pub fn left_panel(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     egui::Frame::NONE.fill(t.panel).inner_margin(egui::Margin { left: 14, right: 14, top: 12, bottom: 10 }).stroke(Stroke::new(1.0, t.divider)).show(
         ui,
         |ui| match app.left {
+            // Typage: the Typst editor takes the pane while it is open, as Edit does.
+            _ if app.typst_draft.is_open() => crate::typst_ui::panel(app, ui, &t),
             // Organize pages has its own panel whenever the grid shows (with a document open).
             _ if app.active.is_some() && crate::organize_panel::showing(app) => crate::organize_panel::panel(app, ui, &t),
             LeftPanel::AllTools => all_tools(app, ui, &t),

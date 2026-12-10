@@ -402,9 +402,32 @@ impl DocView {
 #[derive(Clone, Copy)]
 enum SelectionAction {
     Note,
+    /// Typage: a Typst annotation linked to the selected words.
+    Typst,
     Markup(comments::CommentTool),
     Replace,
     Copy,
+}
+
+/// The rectangle around text quads (user space): left, bottom, right, top.
+fn quads_bounds(quads: &[[f64; 8]]) -> Option<[f64; 4]> {
+    let xs = quads.iter().flat_map(|q| [q[0], q[2], q[4], q[6]]);
+    let ys = quads.iter().flat_map(|q| [q[1], q[3], q[5], q[7]]);
+    let (x0, x1) = xs.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| (a.min(x), b.max(x)));
+    let (y0, y1) = ys.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), y| (a.min(y), b.max(y)));
+    [x0, y0, x1, y1].iter().all(|v| v.is_finite()).then_some([x0, y0, x1, y1])
+}
+
+/// Where a Typst note on a passage goes (its top-left corner): beside the passage when the page
+/// leaves room on its right (about 5 cm), else under it, so it covers no word of the passage.
+fn typst_note_place(passage: [f64; 4], crop: [f64; 4]) -> [f64; 2] {
+    const ROOM: f64 = 142.0;
+    const GAP: f64 = 10.0;
+    if crop[2] - passage[2] >= ROOM + GAP {
+        [passage[2] + GAP, passage[3]]
+    } else {
+        [passage[0], (passage[1] - GAP).max(crop[1] + 20.0)]
+    }
 }
 
 /// The selection bar's width before it has been laid out once (English labels).
@@ -481,12 +504,13 @@ pub(super) fn selection_actions(
             ui.horizontal(|ui| {
                 for (label, action) in [
                     (tl!("Add comment"), SelectionAction::Note),
+                    (tl!("Typst note"), SelectionAction::Typst),
                     (tl!("Highlight"), SelectionAction::Markup(comments::CommentTool::Highlight)),
                     (tl!("Underline"), SelectionAction::Markup(comments::CommentTool::Underline)),
                     (tl!("Strikethrough"), SelectionAction::Markup(comments::CommentTool::StrikeOut)),
                     (tl!("Replace text"), SelectionAction::Replace),
                 ] {
-                    let one_page_only = matches!(action, SelectionAction::Note | SelectionAction::Replace);
+                    let one_page_only = matches!(action, SelectionAction::Note | SelectionAction::Replace | SelectionAction::Typst);
                     if ui.add_enabled(can_comment && !(across_pages && one_page_only), egui::Button::new(label)).clicked() {
                         chosen = Some(action);
                     }
@@ -521,6 +545,14 @@ pub(super) fn selection_actions(
                 comments::ComposerKind::TextNote { quads }
             };
             view.comments.composer = Some(comments::Composer { page, at, kind, text: String::new(), focus: true });
+        }
+        SelectionAction::Typst => {
+            // Disabled across pages (above).
+            let Ok([(page, quads)]) = <[_; 1]>::try_from(marks) else { return false };
+            let Some(rect) = quads_bounds(&quads) else { return false };
+            let crop = info.pages.get(page).map_or([0.0, 0.0, 612.0, 792.0], |p| p.crop.map(f64::from));
+            view.clear_selection();
+            view.comments.typst_link_request = Some((page, typst_note_place(rect, crop), rect, quads));
         }
         SelectionAction::Markup(tool) => {
             // Every markup button carries a markup tool; anything else adds nothing.

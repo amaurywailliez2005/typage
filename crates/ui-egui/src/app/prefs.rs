@@ -201,6 +201,16 @@ impl PdfCraftApp {
         v["print"] = print;
         // Each printer's paper, sizing and two-sided choice, the one printed to last first (#2001).
         v["print_printers"] = crate::print_ui::setups_to_json(&self.print_draft.setups);
+        // Typage: the person's own Typst functions (Typst annotation ▸ Customize…).
+        v["typst_definitions"] = serde_json::json!(pdfcraft_engine::typst::definitions());
+        v["typst_colors"] = crate::tools::typst_ui::colors_to_json();
+        v["typst_favorites"] = crate::tools::typst_ui::favorites_to_json(&self.typst_favorites);
+        v["typst_fill"] = crate::tools::typst_ui::fill_to_json();
+        v["typst_keys"] = crate::tools::typst_ui::keys_to_json(&self.typst_keys);
+        v["typst_wrap_cm"] = serde_json::json!(self.typst_wrap_cm);
+        v["typst_prefs"] = self.typst_prefs.to_json();
+        // Typage: the keyboard shortcuts the person chose (Help ▸ Keyboard shortcuts).
+        v["shortcuts"] = self.keymap.to_json();
         v.to_string()
     }
 
@@ -249,6 +259,21 @@ impl PdfCraftApp {
         self.restore_view_prefs(&v);
         self.restore_comment_prefs(&v);
         self.restore_signature_prefs(&v);
+        // Typage: functions that no longer compile (after a change of Typst) are left out.
+        if let Some(own) = v["typst_definitions"].as_str() {
+            let _ = pdfcraft_engine::typst::set_definitions(own);
+        }
+        crate::tools::typst_ui::colors_from_json(&v["typst_colors"]);
+        self.typst_favorites = crate::tools::typst_ui::favorites_from_json(&v["typst_favorites"]);
+        crate::tools::typst_ui::fill_from_json(&v["typst_fill"]);
+        self.typst_keys = crate::tools::typst_ui::keys_from_json(&v["typst_keys"]);
+        use crate::tools::typst_ui::{DEFAULT_WRAP_CM, MAX_WRAP_CM, MIN_WRAP_CM};
+        self.typst_prefs = crate::tools::typst_panel::TypstPrefs::from_json(&v["typst_prefs"]);
+        pdfcraft_engine::typst::set_leading(self.typst_prefs.line_spacing);
+        self.typst_wrap_cm = v["typst_wrap_cm"].as_f64().filter(|w| w.is_finite()).map_or(DEFAULT_WRAP_CM, |w| (w as f32).clamp(MIN_WRAP_CM, MAX_WRAP_CM));
+        if v.get("shortcuts").is_some() {
+            self.keymap = std::sync::Arc::new(crate::keymap::Keymap::from_json(&v["shortcuts"], cfg!(target_os = "macos")));
+        }
     }
 
     /// The panels, combine view, zoom and recent files.

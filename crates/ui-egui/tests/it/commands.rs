@@ -315,7 +315,7 @@ fn mac_command_m_stays_available_for_minimize() {
 
     let bar = h.state().menu_bar(&h.ctx);
     assert!(bar.find(&craft_menu::CommandRef::new("comment.list")).unwrap().shortcut.is_none());
-    let layout = craft_menu::mac_layout(&bar, &craft_menu::LayoutOptions::new("PdfCraft"));
+    let layout = craft_menu::mac_layout(&bar, &craft_menu::LayoutOptions::new("Typage"));
     assert!(!layout.clashes.iter().any(|clash| clash.system == "Minimize"));
     assert!(
         layout
@@ -331,7 +331,10 @@ fn mac_command_m_stays_available_for_minimize() {
     h.run_steps(3);
     h.get_by_label("⌘S"); // Positive control: the macOS shortcut rows really rendered.
     assert!(h.query_by_label("⌘M").is_none());
-    assert!(h.query_by_label("Comments panel").is_none(), "an unbound command has no shortcuts-help row");
+    // Typage: every command has a row there now, so one can be given a key; an unbound one
+    // shows none.
+    h.get_by_label("Comments panel");
+    assert!(h.query_all_by_label("None").count() > 10, "unbound commands show no key");
 }
 
 #[test]
@@ -766,4 +769,88 @@ fn ctrl_tab_steps_through_the_tabs_in_order_and_wraps_around() {
     for doc in h.state().session.docs() {
         assert!(!doc.dirty, "switching tabs changes no document");
     }
+}
+
+/// Typage: a key chosen in Help ▸ Keyboard shortcuts runs its command, and Escape while the
+/// window waits for the keys gives up without closing it.
+#[test]
+fn a_chosen_shortcut_runs_its_command() {
+    let mut h = harness();
+    h.ctx.set_os(OperatingSystem::Windows);
+    h.state_mut().execute("help.shortcuts");
+    h.run_steps(3);
+    // Escape while waiting: still the shortcuts window, nothing changed.
+    h.state_mut().shortcut_recording = Some("app.preferences");
+    h.run_steps(2);
+    h.key_press(Key::Escape);
+    h.run_steps(2);
+    assert_eq!(h.state().dialog, Some(Dialog::Shortcuts));
+    assert_eq!(h.state().shortcut_recording, None);
+    assert!(!h.state().keymap.is_changed("app.preferences"));
+    // Ctrl+Shift+Y for Preferences, pressed in the window.
+    h.state_mut().shortcut_recording = Some("app.preferences");
+    h.run_steps(2);
+    h.key_press_modifiers(Modifiers::CTRL | Modifiers::COMMAND | Modifiers::SHIFT, Key::Y);
+    h.run_steps(2);
+    assert_eq!(h.state().dialog, Some(Dialog::Shortcuts), "the keys are taken, not run");
+    let chosen = h.state().keymap.binding_of("app.preferences", false).expect("a key");
+    assert!(chosen.command && chosen.shift && chosen.key == Key::Y, "{chosen:?}");
+    h.get_by_label(&chosen.plain_label(false));
+    // And it runs Preferences once the window is closed; the old key no longer does.
+    h.state_mut().dialog = None;
+    h.run_steps(2);
+    h.key_press_modifiers(Modifiers::CTRL | Modifiers::COMMAND, Key::Comma);
+    h.run_steps(2);
+    assert_eq!(h.state().dialog, None, "Ctrl+, is no longer Preferences'");
+    h.key_press_modifiers(Modifiers::CTRL | Modifiers::COMMAND | Modifiers::SHIFT, Key::Y);
+    h.run_steps(2);
+    assert_eq!(h.state().dialog, Some(Dialog::Preferences));
+    // The choice is kept with the settings.
+    let saved = h.state().persist();
+    let mut again = PdfCraftApp::new();
+    again.restore(&saved);
+    assert_eq!(again.keymap.binding_of("app.preferences", false), Some(chosen));
+}
+
+/// Typage: Ctrl pressed and let go, then T, while the window waits for the keys, is Ctrl+T: the
+/// keys need not be held together.
+#[test]
+fn a_shortcut_s_keys_can_be_pressed_one_after_the_other() {
+    let mut h = harness();
+    h.ctx.set_os(OperatingSystem::Windows);
+    h.state_mut().execute("help.shortcuts");
+    h.run_steps(3);
+    h.state_mut().shortcut_recording = Some("app.preferences");
+    h.run_steps(2);
+    // As the window gets it: Ctrl as a key of its own, held, then let go.
+    let ctrl = Modifiers::CTRL | Modifiers::COMMAND;
+    h.event(egui::Event::ModifiersChanged(ctrl));
+    h.event(egui::Event::Key { key: Key::ControlLeft, physical_key: None, pressed: true, repeat: false, modifiers: ctrl });
+    h.run_steps(2);
+    assert_eq!(h.state().shortcut_recording, Some("app.preferences"), "Ctrl alone is not a shortcut yet");
+    h.event(egui::Event::Key { key: Key::ControlLeft, physical_key: None, pressed: false, repeat: false, modifiers: Modifiers::NONE });
+    h.event(egui::Event::ModifiersChanged(Modifiers::NONE));
+    h.run_steps(2);
+    h.key_press(Key::T);
+    h.run_steps(2);
+    let chosen = h.state().keymap.binding_of("app.preferences", false).expect("a key");
+    assert!(chosen.command && !chosen.shift && chosen.key == Key::T, "{chosen:?}");
+    assert_eq!(h.state().shortcut_recording, None);
+}
+
+/// Typage: Default, clicked in Help ▸ Keyboard shortcuts, puts a command's key back and goes away.
+#[test]
+fn default_puts_a_shortcut_back() {
+    let mut h = harness();
+    h.ctx.set_os(OperatingSystem::Windows);
+    let mut keymap = (*h.state().keymap).clone();
+    keymap.set("tools.js_console", Some(pdfcraft_ui_egui::keymap::Binding::parse("cmd+K").expect("a key")), false);
+    h.state_mut().keymap = std::sync::Arc::new(keymap);
+    h.state_mut().execute("help.shortcuts");
+    h.state_mut().shortcut_filter = "JavaScript".into();
+    h.run_steps(3);
+    h.get_by_label("Default").click();
+    h.run_steps(3);
+    assert!(!h.state().keymap.is_changed("tools.js_console"));
+    assert!(h.query_by_label("Default").is_none(), "nothing left to put back");
 }

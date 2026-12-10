@@ -4,7 +4,7 @@ use super::create::{
 };
 use super::draw::{draw_appearance, redraw_or_restore, set_appearance};
 use super::info::{is_comment_subtype, is_group_subordinate, line_endings_of, own_popup, popup_info, text_value};
-use super::lookup::{annot_dict, annot_ref, annotation_flags, annots, change_annots, is_fill_sign, page_ref, set_annots};
+use super::lookup::{annot_dict, annot_ref, annotation_flags, annots, change_annots, is_fill_sign, page_ref, page_refs, set_annots};
 use super::text_style::{self, TextStyle};
 use super::types::{
     BorderShape, FLAG_HIDDEN, FLAG_LOCKED, FLAG_NO_ROTATE, FLAG_NO_ZOOM, FLAG_PRINT, LineEnding, Markup, Meta, NewAnnotation, ReviewState, Rgb,
@@ -20,7 +20,7 @@ pub(crate) fn refuse_foreign_text(doc: &Document, d: &Dict) -> Result<(), AnnotE
         d.get(b"AP").is_some_and(|ap| doc.resolve(ap).as_dict().is_some_and(|ap| ap.contains(b"N"))) && pdfcraft_fonts::undrawn_mark(d).is_none();
     if drawn_elsewhere && let Some((what, c)) = appearance::undrawable_text(d) {
         return Err(AnnotError::Undrawable(format!(
-            "PdfCraft can't redraw this comment: the standard fonts can't draw \"{}\" (U+{:04X}) in {what}, which would then show as ? (the comment was left as it is)",
+            "Typage can't redraw this comment: the standard fonts can't draw \"{}\" (U+{:04X}) in {what}, which would then show as ? (the comment was left as it is)",
             c.escape_debug(),
             u32::from(c)
         )));
@@ -46,7 +46,7 @@ pub(crate) fn n(v: f64) -> String {
 
 // ── edits ───────────────────────────────────────────────────────────────────────────────────
 
-/// [`rich_text_in`] for a text box whose `/DA` was just written (in Helvetica, as PdfCraft writes it).
+/// [`rich_text_in`] for a text box whose `/DA` was just written (in Helvetica, as Typage writes it).
 pub(crate) fn rich_text(d: &mut Dict) {
     let (color, size) = appearance::parse_da(d);
     rich_text_in(d, TextStyle { face: Std14::Helvetica, size, color });
@@ -96,7 +96,7 @@ fn rich_text_in(d: &mut Dict, style: TextStyle) {
     let rc = format!(
         "<?xml version=\"1.0\"?><body xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:xfa=\"http://www.xfa.org/schema/xfa-data/1.0/\" xfa:spec=\"2.0.2\" style=\"{style}\">{body}</body>"
     );
-    // "font: Helvetica 12pt" for PdfCraft's own boxes; other faces add their slant and weight.
+    // "font: Helvetica 12pt" for Typage's own boxes; other faces add their slant and weight.
     let keywords = format!("{}{}", if slant == "normal" { "" } else { "italic " }, if weight == "normal" { "" } else { "bold " });
     d.set(b"DS".to_vec(), PdfString::text(&format!("font: {keywords}{family} {}pt; text-align:{align}; color:{hex}", n(size))));
     d.set(b"RC".to_vec(), PdfString::text(&rc));
@@ -255,7 +255,7 @@ fn hangs_off(doc: &Document, d: &Dict) -> [Option<ObjRef>; 2] {
 /// Whether the annotation `d` stays when its group's primary is deleted: a group subordinate
 /// (`/RT /Group`) does, as Acrobat deletes only the member clicked, unless it is half of Replace
 /// Text, which Acrobat deletes as one comment: the strikeout (`/IT /StrikeOutTextEdit`) under its
-/// caret, or a caret under such a strikeout, as earlier PdfCraft builds wrote the pair.
+/// caret, or a caret under such a strikeout, as earlier Typage builds wrote the pair.
 fn own_deletion(doc: &Document, d: &Dict) -> bool {
     let edit = |d: &Dict| d.name(b"IT") == Some(b"StrikeOutTextEdit".as_slice());
     let under_edit =
@@ -956,7 +956,7 @@ pub(crate) fn callout_text_box(doc: &Document, d: &Dict) -> Option<[f64; 4]> {
 ///   line doesn't change;
 /// - otherwise (that side moved): the line meets the middle of that side, the knee
 ///   [`CALLOUT_KNEE_LINE`] out from it ([`callout_knee_on`]). Acrobat also moves the box next to
-///   the arrow point then; PdfCraft leaves the box where it was put.
+///   the arrow point then; Typage leaves the box where it was put.
 ///
 /// With `lead`, the end stays where it is while it is on the side facing the knee (dragging the
 /// knee or the arrow point leaves it in Acrobat), and otherwise meets the middle of that side.
@@ -1571,4 +1571,147 @@ pub fn erase_ink(doc: &mut Document, page: usize, index: usize, path: &[[f64; 2]
     })?;
     set_appearance(doc, r)?;
     Ok(true)
+}
+
+/// Typage: keep `text` in the comment at `(page, index)` under `key`, a private key that other
+/// PDF readers ignore (Typst annotations keep their code under `/PdfBestTypst`).
+pub fn set_private_text(doc: &mut Document, page: usize, index: usize, key: &[u8], text: &str) -> Result<(), AnnotError> {
+    let (_, r) = annot_ref(doc, page, index)?;
+    doc.update_dict(r, |d| d.set(key.to_vec(), PdfString::text(text)))?;
+    Ok(())
+}
+
+/// Typage: the text kept under `key` in the comment at `(page, index)`, if it has one.
+pub fn private_text(doc: &Document, page: usize, index: usize, key: &[u8]) -> Option<String> {
+    let p = page_ref(doc, page).ok()?;
+    let entry = annots(doc, p).get(index).cloned()?;
+    let d = doc.resolve(&entry).as_dict()?.clone();
+    text_value(doc, &d, key)
+}
+
+/// Typage: every comment of the document that keeps a text under `key`, as (page, index, text),
+/// in page order; read in one walk, for the list of Typst annotations.
+pub fn private_texts(doc: &Document, key: &[u8]) -> Vec<(usize, usize, String)> {
+    let Ok(pages) = page_refs(doc) else { return Vec::new() };
+    let mut out = Vec::new();
+    for (page, p) in pages.iter().enumerate() {
+        for (index, entry) in annots(doc, *p).iter().enumerate() {
+            if let Some(d) = doc.resolve(entry).as_dict()
+                && let Some(text) = text_value(doc, d, key)
+            {
+                out.push((page, index, text));
+            }
+        }
+    }
+    out
+}
+
+/// Typage: move the annotation at `from` of `page`'s list to position `to` (or the end): an
+/// annotation drawn again keeps its place, so what points at it by position still does.
+pub fn place_in_list(doc: &mut Document, page: usize, from: usize, to: usize) -> Result<(), AnnotError> {
+    let p = page_ref(doc, page)?;
+    let mut list = annots(doc, p);
+    if from >= list.len() {
+        return Err(AnnotError::NoSuchAnnotation { page, index: from });
+    }
+    let entry = list.remove(from);
+    list.insert(to.min(list.len()), entry);
+    Ok(set_annots(doc, p, list)?)
+}
+
+/// Typage: how many annotations `page` has.
+pub fn annotation_count(doc: &Document, page: usize) -> usize {
+    page_ref(doc, page).map_or(0, |p| annots(doc, p).len())
+}
+
+/// Typage: how far the appearance of the annotation at `(page, index)` is turned to read upright
+/// on a page turned as much (0, 90, 180 or 270 degrees): its form's `/Matrix`.
+pub fn appearance_turn(doc: &Document, page: usize, index: usize) -> i64 {
+    let read = || {
+        let entry = annots(doc, page_ref(doc, page).ok()?).get(index).cloned()?;
+        let d = doc.resolve(&entry).as_dict()?.clone();
+        let ap = doc.resolve(d.get(b"AP")?).as_dict()?.clone();
+        let normal = doc.resolve(ap.get(b"N")?);
+        let Object::Stream(normal) = normal.as_ref() else { return None };
+        let m = doc.resolve(normal.dict.get(b"Matrix")?);
+        let m: Vec<f64> = m.as_array()?.iter().filter_map(|v| doc.resolve(v).as_f64()).collect();
+        let (a, b) = (*m.first()?, *m.get(1)?);
+        Some(match (b.abs() > a.abs(), a < 0.0, b > 0.0) {
+            (true, _, true) => 90,
+            (true, _, false) => 270,
+            (false, true, _) => 180,
+            _ => 0,
+        })
+    };
+    read().unwrap_or(0)
+}
+
+/// Typage: turn a stamp or a text box about its middle so it reads upright on its page, as it
+/// did on the page it was copied from, and bring it back inside the page. Whether it turned:
+/// other annotations, and one that reads upright already, are left as they are.
+pub fn turn_to_page(doc: &mut Document, page: usize, index: usize) -> Result<bool, AnnotError> {
+    let (_, r) = annot_ref(doc, page, index)?;
+    let d = annot_dict(doc, r);
+    let key: &[u8] = match d.name(b"Subtype") {
+        // A callout's line points at something on the page.
+        Some(b"FreeText") if d.get(b"CL").is_none() && d.get(b"Rotate").is_none() => b"PCTextRotate",
+        Some(b"Stamp") if d.contains(b"PCPictureSize") || d.contains(b"PCPictureRotate") => b"PCPictureRotate",
+        Some(b"Stamp") if d.contains(b"PCStamp") => b"PCStampRotate",
+        _ => return Ok(false),
+    };
+    let pages = pdfcraft_model::pages(doc);
+    let Some(info) = pages.get(page) else { return Ok(false) };
+    let (to, crop) = (info.rotation(doc).rem_euclid(360), info.crop(doc));
+    let from = appearance_turn(doc, page, index);
+    let normal = d.get(b"AP").map(|ap| doc.resolve(ap)).and_then(|ap| ap.as_dict().and_then(|ap| ap.reference(b"N")));
+    let (Some(normal), false) = (normal, from == to) else { return Ok(false) };
+    let Object::Stream(mut stream) = doc.get(normal).as_ref().clone() else { return Ok(false) };
+    let rect: Vec<f64> = d.get(b"Rect").and_then(|o| doc.resolve(o).as_array().map(|a| a.iter().filter_map(|v| doc.resolve(v).as_f64()).collect())).unwrap_or_default();
+    let &[x0, y0, x1, y1] = rect.as_slice() else { return Ok(false) };
+    let matrix = match to {
+        90 => [0.0, 1.0, -1.0, 0.0, 0.0, 0.0],
+        180 => [-1.0, 0.0, 0.0, -1.0, 0.0, 0.0],
+        270 => [0.0, -1.0, 1.0, 0.0, 0.0, 0.0],
+        _ => [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+    };
+    let array = |v: &[f64]| Object::Array(v.iter().map(|v| Object::Real(*v)).collect());
+    stream.dict.set(b"Matrix".to_vec(), array(&matrix));
+    doc.set(normal, Object::Stream(stream));
+    let (mut w, mut h) = ((x1 - x0).abs(), (y1 - y0).abs());
+    if (from - to).rem_euclid(180) == 90 {
+        std::mem::swap(&mut w, &mut h);
+    }
+    // Inside the page; one larger than it starts at its edge.
+    let inside = |middle: f64, size: f64, lo: f64, hi: f64| (middle - size / 2.0).min(hi - size).max(lo);
+    let (x, y) = (inside((x0 + x1) / 2.0, w, crop[0], crop[2]), inside((y0 + y1) / 2.0, h, crop[1], crop[3]));
+    // Drawn again (its text or colour changed), it stays turned that way. A picture has its turn
+    // in its form's matrix alone, unless it was placed with the key.
+    let keyed = key != b"PCPictureRotate" || d.contains(key);
+    doc.update_dict(r, |d| {
+        d.set(b"Rect".to_vec(), array(&[x, y, x + w, y + h]));
+        if keyed && to != 0 {
+            d.set(key.to_vec(), Object::Int(to));
+        } else {
+            d.remove(key);
+        }
+    })?;
+    Ok(true)
+}
+
+/// Typage: a picture stamp's `/Rect` (normalised: left, bottom, right, top) and the natural size
+/// of its picture (`/PCPictureSize`), to keep a Typst annotation's place and scale when its code
+/// changes.
+pub fn stamp_geometry(doc: &Document, page: usize, index: usize) -> Option<([f64; 4], (f64, f64))> {
+    let p = page_ref(doc, page).ok()?;
+    let entry = annots(doc, p).get(index).cloned()?;
+    let d = doc.resolve(&entry).as_dict()?.clone();
+    let nums = |key: &[u8]| -> Vec<f64> {
+        d.get(key).and_then(|o| doc.resolve(o).as_array().map(|a| a.iter().filter_map(|x| doc.resolve(x).as_f64()).collect())).unwrap_or_default()
+    };
+    let r = nums(b"Rect");
+    let s = nums(b"PCPictureSize");
+    if r.len() != 4 || s.len() != 2 {
+        return None;
+    }
+    Some(([r[0].min(r[2]), r[1].min(r[3]), r[0].max(r[2]), r[1].max(r[3])], (s[0], s[1])))
 }

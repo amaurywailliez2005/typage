@@ -127,7 +127,14 @@ impl SidePanels {
         }
     }
 
-    fn set_width(&mut self, pane: Pane, width: f32) {
+    /// Give the Tools pane back a width it had (the Typst editor widened it), as it was.
+    pub(crate) fn restore_tools_width(&mut self, width: f32) {
+        if width.is_finite() && width > 0.0 {
+            self.tools_width = width;
+        }
+    }
+
+    pub(crate) fn set_width(&mut self, pane: Pane, width: f32) {
         let Some(width) = clamp_width(pane, f64::from(width)) else { return };
         match pane {
             Pane::Tools => self.tools_width = width,
@@ -380,7 +387,8 @@ fn state_of(panels: &SidePanels, pane: Pane) -> PaneState {
 fn open_panes(app: &PdfCraftApp) -> Vec<Pane> {
     let mut open = Vec::new();
     // Read mode hides the tools, not the navigation panes.
-    if app.left_open && app.mode != Mode::Read {
+    // Typage: the Typst editor is in the Tools pane, which stays open while it is.
+    if (app.left_open && app.mode != Mode::Read) || app.typst_draft.is_open() {
         open.push(Pane::Tools);
     }
     // Home and Combine files have no side panel; the choice is kept for the next document.
@@ -449,6 +457,7 @@ pub fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     for request in output.requests {
         match request {
             PaneRequest::Resize(pane, width) => app.side_panels.set_width(pane, width),
+            PaneRequest::Close(Pane::Tools) if app.typst_draft.is_open() => app.close_typst(),
             PaneRequest::Close(Pane::Tools) => app.left_open = false,
             PaneRequest::Close(Pane::Side) => app.choose_right_panel(None),
             _ => {}

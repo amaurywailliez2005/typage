@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use crate::{Args, Automation, Content, DEFAULT_DPI, MAX_DPI, Result, ToolError, encode_png, failed};
 
 /// Author used when a tool call names none.
-pub(crate) const DEFAULT_AUTHOR: &str = "PdfCraft";
+pub(crate) const DEFAULT_AUTHOR: &str = "Typage";
 /// The largest side of a stamp's box, in points: the largest page PDF allows (ISO 32000-2 Annex C).
 const MAX_STAMP_SIDE: f64 = 14_400.0;
 
@@ -938,5 +938,66 @@ mod tests {
         assert_eq!(parse_color("black").unwrap(), [0.0, 0.0, 0.0]);
         assert!(parse_color("#12").is_err() && parse_color("chartreuse").is_err());
         assert_eq!(hex([1.0, 0.5, 0.0]), "#FF8000");
+    }
+}
+
+/// Typage: Typst annotations, the same as the Typst window does them.
+impl Automation {
+    fn typst_doc_id(&self, a: &Args) -> Result<pdfcraft_engine::DocId> {
+        let id = a.int("doc")?;
+        let id = u64::try_from(id).map_err(|_| ToolError::InvalidArgs("doc must be positive".into()))?;
+        Ok(pdfcraft_engine::DocId(id))
+    }
+
+    /// `typst_add`: compile `code` and stamp the drawing with its top-left corner at `at`.
+    pub(crate) fn typst_add(&mut self, a: &Args) -> Result<Value> {
+        let page = self.page(a)?;
+        let info = self.doc(a)?.info.pages[page].clone();
+        let [x, y] = a.need::<2>("at", "a Typst annotation (its top-left corner)")?;
+        let [ux, uy] = to_user(&info, x, y);
+        let scale = a.opt_num("scale")?.unwrap_or(1.0);
+        if !(0.05..=20.0).contains(&scale) {
+            return Err(ToolError::InvalidArgs("scale must be from 0.05 to 20".into()));
+        }
+        let source = a.str("code")?.to_owned();
+        let author = a.opt_str("author")?.unwrap_or(DEFAULT_AUTHOR).to_string();
+        self.apply(a, Edit::AddTypstStamp { page, at: [ux, uy], scale, source, author, max_width: None, link: None })
+    }
+
+    /// `typst_edit`: replace the code of a Typst annotation; it keeps its corner and scale.
+    pub(crate) fn typst_edit(&mut self, a: &Args) -> Result<Value> {
+        let (page, index) = self.comment_target(a)?;
+        let source = a.str("code")?.to_owned();
+        let author = a.opt_str("author")?.unwrap_or(DEFAULT_AUTHOR).to_string();
+        self.apply(a, Edit::EditTypstStamp { page, index, source, author, max_width: None })
+    }
+
+    /// `typst_wrap`: lay a Typst annotation out `width` points wide; its text keeps its size and wraps.
+    pub(crate) fn typst_wrap(&mut self, a: &Args) -> Result<Value> {
+        let (page, index) = self.comment_target(a)?;
+        let width = a.opt_num("width")?.ok_or_else(|| ToolError::InvalidArgs("width is required".into()))?;
+        if !(width.is_finite() && width > 0.0) {
+            return Err(ToolError::InvalidArgs("width must be a positive number of points".into()));
+        }
+        self.apply(a, Edit::WrapTypstStamp { page, index, width })
+    }
+
+    /// `typst_source`: the code a Typst annotation keeps.
+    pub(crate) fn typst_source(&self, a: &Args) -> Result<Value> {
+        let (page, index) = self.comment_target(a)?;
+        let id = self.typst_doc_id(a)?;
+        let code = self.session.typst_source(id, page, index).ok_or_else(|| failed(format!("comment {} on page {} is not a Typst annotation", index + 1, page + 1)))?;
+        Ok(json!({ "page": page + 1, "index": index + 1, "code": code }))
+    }
+
+    /// `typst_svg`: the drawing of a Typst annotation saved as an SVG file at `path`.
+    pub(crate) fn typst_svg(&mut self, a: &Args) -> Result<Value> {
+        let (page, index) = self.comment_target(a)?;
+        let id = self.typst_doc_id(a)?;
+        let code = self.session.typst_source(id, page, index).ok_or_else(|| failed(format!("comment {} on page {} is not a Typst annotation", index + 1, page + 1)))?;
+        let drawn = pdfcraft_engine::typst::compile(&code).map_err(|e| failed(format!("Typst: {e}")))?;
+        let path = self.resolve(a.str("path")?, true)?;
+        crate::write_atomic(&path, drawn.svg.as_bytes())?;
+        Ok(json!({ "path": path.to_string_lossy(), "width": drawn.size.0, "height": drawn.size.1 }))
     }
 }

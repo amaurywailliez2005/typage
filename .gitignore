@@ -10,3 +10,10 @@ plan/
 # A craft-fonts checkout used as the optional CRAFT_FONTS_DIR build input (CI and releases put it here).
 /craft-fonts
 .claude/
+
+# Typage: the local store of every dependency (outils/preparer-reserve.ps1), 2.5 GB, kept out of git.
+/.deps
+
+# Typage: scratch build and drafts.
+/target-typst
+/artefact

@@ -1,7 +1,7 @@
 //! Portable mode (#157): a marker file beside the executable ([`MARKERS`]) keeps the settings,
 //! log files, crash-recovery autosaves and new digital IDs in `<exe dir>/PdfCraftData`, so a
 //! portable copy (on a USB stick, say) writes nothing to `%APPDATA%`. In `%LOCALAPPDATA%` it keeps
-//! only its single-instance socket and lock, two empty files in `%LOCALAPPDATA%\PdfCraft` that
+//! only its single-instance socket and lock, two empty files in `%LOCALAPPDATA%\Typage` that
 //! must stay private to the user (#889, `apps/pdfcraft/src/single_instance.rs`). The Windows
 //! portable zip ships with `portable.txt`; the MSI doesn't. PhotoCraft uses the same scheme
 //! (`photocraft/apps/photocraft/src/app_dirs.rs`).
@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 /// Files beside the executable that switch on portable mode (either one; contents are ignored).
-pub const MARKERS: [&str; 2] = ["portable.txt", "PdfCraft.portable"];
+pub const MARKERS: [&str; 2] = ["portable.txt", "Pdf_best.portable"];
 /// The data folder created beside the executable in portable mode.
 pub const DATA_DIR: &str = "PdfCraftData";
 
@@ -134,7 +134,7 @@ mod tests {
     #[test]
     fn an_existing_data_folder_is_reused() {
         let exe = temp("reuse");
-        std::fs::write(exe.join("portable.txt"), b"PdfCraft portable mode").unwrap();
+        std::fs::write(exe.join("portable.txt"), b"Typage portable mode").unwrap();
         std::fs::create_dir_all(exe.join(DATA_DIR)).unwrap();
         std::fs::write(exe.join(DATA_DIR).join("app.ron"), b"()").unwrap();
         assert_eq!(resolve(Some(&exe)).dir, Some(exe.join(DATA_DIR)));

@@ -1,8 +1,16 @@
 use super::*;
 
+/// Typage: commands kept out of this version (see `catalog.rs`, where they show as planned).
+pub(crate) const SET_ASIDE: [&str; 3] = ["a11y.check", "a11y.find_untagged", "a11y.report"];
+
 impl PdfCraftApp {
     /// Run a catalogue command. Commands that aren't implemented yet say which milestone ships them.
     pub fn run_command(&mut self, command: &str) {
+        // Typage: the accessibility checker is set aside for later (the tagging tools stay).
+        if SET_ASIDE.contains(&command) {
+            self.notify_tr("The accessibility checker is set aside in Typage for now.");
+            return;
+        }
         if let Some(spec) = pdfcraft_engine::commands::command(command) {
             use pdfcraft_engine::commands::Needs;
             // A tool that needs a document, chosen with none open, asks for the file and then

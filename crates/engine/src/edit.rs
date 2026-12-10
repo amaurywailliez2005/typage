@@ -14,7 +14,7 @@ mod labels;
 mod run;
 
 pub use labels::{BATCH_LABELS, EDIT_LABELS};
-pub(crate) use run::{EditCtx, check_permission, run_edit};
+pub(crate) use run::{EditCtx, check_permission, run_edit, typst_stamp_layout};
 
 /// Edits that can be applied to a document. Page indices are 0-based.
 #[derive(Clone, Debug, PartialEq)]
@@ -182,6 +182,41 @@ pub enum Edit {
         file: MarkFile,
         author: String,
         line: Option<String>,
+    },
+    /// Typage: a Typst annotation. `source` is compiled offline into a vector stamp whose
+    /// top-left corner is at `at` (user space), at its natural size times `scale` (1 = as Typst
+    /// lays it out). The code is kept in the annotation (`/PdfBestTypst`) to be edited again.
+    /// With `max_width` (user-space units), a drawing that would be wider has its lines wrapped to
+    /// it instead, its text keeping its size.
+    AddTypstStamp {
+        page: usize,
+        at: [f64; 2],
+        scale: f64,
+        source: String,
+        author: String,
+        max_width: Option<f64>,
+        /// The passage of the page it comments (left, bottom, right, top in user space): Typage
+        /// draws a line from it to the annotation, and keeps it when the code changes.
+        link: Option<[f64; 4]>,
+    },
+    /// Typage: new code for the Typst annotation at `index` on `page`. The new drawing keeps the
+    /// old one's top-left corner and scale; it takes the last place in the page's `/Annots`.
+    /// It keeps the width its lines wrap to; when it has none, `max_width` applies as for
+    /// [`Edit::AddTypstStamp`].
+    EditTypstStamp {
+        page: usize,
+        index: usize,
+        source: String,
+        author: String,
+        max_width: Option<f64>,
+    },
+    /// Typage: lay the Typst annotation at `index` on `page` out again `width` user-space units
+    /// wide: its text keeps its size and its lines wrap to the new width; its height follows, and
+    /// it keeps its top-left corner.
+    WrapTypstStamp {
+        page: usize,
+        index: usize,
+        width: f64,
     },
     /// Rich Media ▸ Add 3D: a U3D or PRC `model` as a 3D annotation in `rect` on `page`, named
     /// `name` (its alternate description). Its poster is the picture in `poster` (a PDF page or an
@@ -677,7 +712,7 @@ pub enum Edit {
     /// Sanitize Document: every category, then a full rewrite on save.
     Sanitize,
     /// An XFA form made an ordinary (static) PDF form: the XFA packets, `/NeedsRendering` and
-    /// PdfCraft's private keys go, the pages as laid out and the fields with their values
+    /// Typage's private keys go, the pages as laid out and the fields with their values
     /// stay, so every viewer shows the same form and none lays it out again. Its scripts no
     /// longer run.
     XfaToStatic,

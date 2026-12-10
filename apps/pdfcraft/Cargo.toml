@@ -1,6 +1,6 @@
 [package]
 name = "pdfcraft"
-description = "PdfCraft desktop app"
+description = "Typage desktop app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -72,6 +72,3 @@ winit = { version = "0.30", default-features = false }
 [build-dependencies]
 # Icon + VERSIONINFO for pdfcraft.exe; build.rs only uses it when targeting Windows.
 winresource = "0.1"
-
-[target.'cfg(windows)'.dependencies]
-craft-update = { workspace = true }

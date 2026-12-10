@@ -1,240 +1,129 @@
-//! Help ▸ Check for updates (issue #28), with stand-in release sources (no network).
+//! Typage's updates, with stand-ins for GitHub: what the check at start and Help ▸ Check for
+//! updates show, and that the installer waits for the app to close without losing work.
 
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
+use craft_update::{Asset, Release, parse_version};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
+use pdfcraft_engine::{Edit, FieldValue};
 use pdfcraft_ui_egui::PdfCraftApp;
-use pdfcraft_ui_egui::updates::UpdateSource;
+use pdfcraft_ui_egui::updates::SETUP;
 
-fn release(tag: &str) -> craft_update::Release {
-    craft_update::Release {
-        tag: tag.to_string(),
-        version: craft_update::parse_version(tag),
-        html_url: format!("https://github.com/storytold/pdfcraft/releases/tag/{tag}"),
+type Found = Result<Option<Release>, String>;
+
+fn newer() -> Release {
+    Release {
+        tag: "v99.0.0".into(),
+        version: parse_version("99.0.0"),
+        notes: "Nouveaux guides".into(),
+        html_url: "https://github.com/amaurywailliez2005/Typage/releases/tag/v99.0.0".into(),
+        assets: vec![Asset { name: SETUP.into(), ..Default::default() }],
         ..Default::default()
     }
 }
 
-/// `Ok(Some(tag))` is a newer release, `Ok(None)` is up to date.
-fn source(answer: Result<Option<&str>, &str>) -> UpdateSource {
-    let answer = answer.map(|tag| tag.map(release)).map_err(str::to_string);
-    Arc::new(move || answer.clone())
-}
-
-fn harness(answer: Result<Option<&str>, &str>) -> Harness<'static, PdfCraftApp> {
+/// An app whose release source answers `found`; `installed` as the installer leaves it.
+fn app(found: Found, at_start: bool, installed: bool, asked: &Arc<AtomicUsize>) -> Harness<'static, PdfCraftApp> {
+    let asked = asked.clone();
     Harness::builder().with_size(egui::vec2(1200.0, 800.0)).build_eframe(move |_cc| {
         let mut app = PdfCraftApp::new();
         app.set_option("language", "en").unwrap();
-        app.set_update_source(source(answer));
+        app.set_startup_update_check(at_start);
+        app.set_update_source(Arc::new(move || {
+            asked.fetch_add(1, Ordering::SeqCst);
+            found.clone()
+        }));
+        if installed {
+            app.set_update_download(Arc::new(|_, _, percent| {
+                percent(50);
+                Ok(PathBuf::from("no-such-folder").join(SETUP))
+            }));
+        }
         app
     })
 }
 
-/// Run frames until the background check has reported. By what the dialog shows, with the
-/// same 30-second deadline as `support::wait_until`, not for a fixed second: under load the
-/// check's thread can take longer (#1277).
-fn settle(h: &mut Harness<'static, PdfCraftApp>) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    loop {
+/// Runs frames until `done` (the answers come from threads).
+fn until(h: &mut Harness<'static, PdfCraftApp>, done: impl Fn(&Harness<'static, PdfCraftApp>) -> bool) {
+    for _ in 0..200 {
         h.run_steps(2);
-        if h.query_by_label_contains("Checking for updates").is_none() {
-            break;
-        }
-        assert!(std::time::Instant::now() < deadline, "timed out waiting for the update check");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    h.run_steps(2);
-}
-
-#[test]
-fn a_newer_release_is_offered_for_download() {
-    #[cfg(target_os = "linux")]
-    {
-        const FIXTURE: &str = "PDFCRAFT_TEST_UPDATE_DOWNLOAD_FIXTURE";
-        if craft_update::self_update::is_self_updating(&pdfcraft_ui_egui::UPDATE_APP) {
-            assert!(std::env::var_os(FIXTURE).is_none(), "the fixture must be detected as a Cargo build");
-            // nextest's extracted archive can omit Cargo's metadata. Give the child a
-            // private build directory with the marker the updater uses to identify it.
-            let current = std::env::current_exe().unwrap();
-            let build = tempfile::tempdir_in(current.parent().unwrap()).unwrap();
-            std::fs::write(build.path().join(".rustc_info.json"), "{}").unwrap();
-            let exe = build.path().join("update-download-test");
-            if std::fs::hard_link(&current, &exe).is_err() {
-                std::fs::copy(&current, &exe).unwrap();
-            }
-            let output = std::process::Command::new(exe)
-                .args(["--exact", "updates::a_newer_release_is_offered_for_download", "--nocapture"])
-                .env(FIXTURE, "1")
-                .env_remove(craft_update::self_update::DEV_VAR)
-                .output()
-                .unwrap();
-            assert!(output.status.success(), "{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
-            assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+        if done(h) {
             return;
         }
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    let mut h = harness(Ok(Some("v99.0.0")));
-    h.state_mut().execute("help.check_updates");
-    settle(&mut h);
-    h.get_by_label_contains("PdfCraft 99.0.0 is available");
-    h.get_by_label("DOWNLOAD");
-    h.get_by_label("LATER").click();
-    h.run_steps(3);
-    assert!(h.query_by_label_contains("is available").is_none(), "Later closes the dialog");
+    panic!("it never happened");
 }
 
 #[test]
-fn an_up_to_date_or_failed_check_says_so() {
-    let mut h = harness(Ok(None));
-    h.state_mut().execute("help.check_updates");
-    settle(&mut h);
-    h.get_by_label_contains("is the newest version available");
-    assert!(h.query_by_label("Download").is_none());
-
-    let mut h = harness(Err("couldn't reach GitHub"));
-    h.state_mut().execute("help.check_updates");
-    settle(&mut h);
-    h.get_by_label_contains("Could not check for updates.");
-    h.get_by_label_contains("couldn't reach GitHub");
-}
-
-#[test]
-fn nothing_is_asked_until_the_user_checks() {
-    // The check at start is opt-in (the desktop app turns it on): the source is only called from the command.
-    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let counted = calls.clone();
-    let mut h = Harness::builder().with_size(egui::vec2(1200.0, 800.0)).build_eframe(move |_cc| {
-        let mut app = PdfCraftApp::new();
-        app.set_option("language", "en").unwrap();
-        // Settings from a build that had the startup option are ignored.
-        app.restore(r#"{"check_updates_at_start": true}"#);
-        let counted = counted.clone();
-        app.set_update_source(Arc::new(move || {
-            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            Ok(Some(release("v99.0.0")))
-        }));
-        app
-    });
-    settle(&mut h);
-    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+fn nothing_is_asked_at_start_when_the_preference_is_off() {
+    let asked = Arc::default();
+    let mut h = app(Ok(Some(newer())), false, true, &asked);
+    h.state_mut().update_check_at_start = false;
+    h.state_mut().set_startup_update_check(true);
+    h.run_steps(6);
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    h.run_steps(4);
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
     assert!(h.query_by_label_contains("is available").is_none());
-    h.state_mut().execute("help.check_updates");
-    settle(&mut h);
-    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
-    h.get_by_label_contains("PdfCraft 99.0.0 is available");
-}
-
-/// The desktop app's start, with `settings` restored, and the count of what the source was asked.
-fn started_with(settings: &'static str) -> (Harness<'static, PdfCraftApp>, Arc<std::sync::atomic::AtomicUsize>) {
-    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let counted = calls.clone();
-    let h = Harness::builder().with_size(egui::vec2(1200.0, 800.0)).build_eframe(move |_cc| {
-        let mut app = PdfCraftApp::new();
-        app.set_option("language", "en").unwrap();
-        app.set_startup_update_check(true);
-        app.restore(settings);
-        let counted = counted.clone();
-        app.set_update_source(Arc::new(move || {
-            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            Ok(Some(release("v99.0.0")))
-        }));
-        app
-    });
-    (h, calls)
-}
-
-/// Run frames for `time`, or until the source has been asked. The check at start shows nothing
-/// while it runs, so `settle` can't wait for it.
-fn run_until_asked(h: &mut Harness<'static, PdfCraftApp>, calls: &std::sync::atomic::AtomicUsize, time: std::time::Duration) {
-    let deadline = std::time::Instant::now() + time;
-    while calls.load(std::sync::atomic::Ordering::SeqCst) == 0 && std::time::Instant::now() < deadline {
-        h.run_steps(2);
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
 }
 
 #[test]
-fn the_preference_keeps_the_check_at_start_from_reaching_the_network() {
-    use std::sync::atomic::Ordering::SeqCst;
-    assert!(PdfCraftApp::new().update_check_at_start, "on by default");
-
-    // The same start with the preference left on does ask, so a count of none below means
-    // the preference held the check back and not that it hadn't run yet.
-    let (mut h, calls) = started_with("{}");
-    run_until_asked(&mut h, &calls, std::time::Duration::from_secs(30));
-    assert_eq!(calls.load(SeqCst), 1, "on, the app asks at start");
-
-    let (mut h, calls) = started_with(r#"{"update_check_at_start": false}"#);
-    run_until_asked(&mut h, &calls, std::time::Duration::from_millis(500));
-    assert_eq!(calls.load(SeqCst), 0, "nothing is asked at start");
-
-    let mut restarted = PdfCraftApp::new();
-    restarted.restore(&h.state().persist());
-    assert!(!restarted.update_check_at_start, "the choice is kept");
-
-    // Help ▸ Check for updates still asks.
-    h.state_mut().execute("help.check_updates");
-    settle(&mut h);
-    assert_eq!(calls.load(SeqCst), 1);
-    h.get_by_label_contains("PdfCraft 99.0.0 is available");
-}
-
-/// The setting is about starting: turning it on asks nothing until the next start.
-#[test]
-fn turning_the_check_at_start_on_waits_for_the_next_start() {
-    use std::sync::atomic::Ordering::SeqCst;
-    let (mut h, calls) = started_with(r#"{"update_check_at_start": false}"#);
-    h.run_steps(3);
-    h.state_mut().set_option("update_check_at_start", "true").unwrap();
-    run_until_asked(&mut h, &calls, std::time::Duration::from_millis(500));
-    assert_eq!(calls.load(SeqCst), 0, "nothing is asked this session");
+fn the_check_at_start_is_silent_without_a_network() {
+    let asked = Arc::default();
+    let mut h = app(Err("no network".into()), true, true, &asked);
+    until(&mut h, |_| asked.load(Ordering::SeqCst) == 1);
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    h.run_steps(6);
+    assert!(h.query_by_label_contains("no network").is_none());
+    // Asked for, the same failure is said.
+    h.state_mut().check_for_updates();
+    until(&mut h, |h| h.query_by_label_contains("no network").is_some());
 }
 
 #[test]
-fn preferences_turn_the_check_at_start_off() {
-    let (mut h, _calls) = started_with(r#"{"update_check_at_start": true}"#);
-    // The check at start answers on its own thread; its prompt would take the click below.
-    later_on_the_startup_prompt(&mut h);
-    h.state_mut().execute("app.preferences");
-    h.run_steps(3);
-    h.get_by_label("Check for updates when PdfCraft starts").click();
-    h.run_steps(3);
-    assert!(!h.state().update_check_at_start);
-    // The control channel's option, as an agent sets it.
-    h.state_mut().set_option("update_check_at_start", "true").unwrap();
-    assert!(h.state().update_check_at_start);
-    assert!(h.state_mut().set_option("update_check_at_start", "maybe").is_err());
+fn the_help_menu_check_says_when_there_is_nothing_newer() {
+    let mut h = app(Ok(None), false, true, &Arc::default());
+    h.run_steps(2);
+    h.state_mut().check_for_updates();
+    until(&mut h, |h| h.query_by_label_contains("Typage is up to date").is_some());
 }
 
 #[test]
-fn settings_from_the_old_opt_in_leave_the_check_at_start_on() {
-    let mut app = PdfCraftApp::new();
-    app.restore(r#"{"check_updates_at_start": false}"#);
-    assert!(app.update_check_at_start, "a key of the removed option decides nothing");
+fn an_update_downloads_then_closes_the_app_to_install() {
+    let mut h = app(Ok(Some(newer())), true, true, &Arc::default());
+    until(&mut h, |h| h.query_by_label_contains("99.0.0 is available").is_some());
+    assert!(h.query_by_label_contains("Nouveaux guides").is_some(), "the notes show");
+    h.get_by_label("Update and restart").click();
+    until(&mut h, |h| h.state().pending_update().is_some());
+    h.run_steps(1);
+    let (setup, restart) = h.state().pending_update().unwrap();
+    assert!(setup.ends_with(SETUP));
+    assert!(restart, "Typage opens again after the installation");
+    assert!(h.query_by_label_contains("99.0.0 is available").is_none(), "the dialog made way for the close");
 }
 
 #[test]
-fn the_check_at_start_offers_the_prompt_and_later_dismisses_it() {
-    let mut h = Harness::builder().with_size(egui::vec2(1200.0, 800.0)).build_eframe(|_cc| {
-        let mut app = PdfCraftApp::new();
-        app.set_option("language", "en").unwrap();
-        app.set_update_source(source(Ok(Some("v99.0.0"))));
-        app.set_startup_update_check(true);
-        app
-    });
-    later_on_the_startup_prompt(&mut h);
-    assert!(h.query_by_label_contains("is available").is_none(), "Later closes the prompt");
+fn unsaved_work_is_asked_about_before_an_update_and_cancel_keeps_typage_open() {
+    let mut h = app(Ok(Some(newer())), true, true, &Arc::default());
+    h.state_mut().open_bytes("form.pdf", None, include_bytes!("../data/form.pdf").to_vec()).unwrap();
+    assert!(h.state_mut().apply_edit(Edit::SetFieldValue { name: "name".into(), value: FieldValue::Text("Changed".into()) }));
+    until(&mut h, |h| h.query_by_label("Update and restart").is_some());
+    h.get_by_label("Update and restart").click();
+    until(&mut h, |h| h.state().pending_update().is_some() && h.query_by_label("Cancel").is_some());
+    assert!(h.state().pending_update().unwrap().1);
+    h.get_by_label("Cancel").click();
+    h.run_steps(4);
+    let (_, restart) = h.state().pending_update().expect("the update still waits");
+    assert!(!restart, "a later ordinary close must not open Typage again");
 }
 
-/// Waits for the check at start to offer its prompt, then answers Later.
-fn later_on_the_startup_prompt(h: &mut Harness<'static, PdfCraftApp>) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while h.query_by_label_contains("is available").is_none() {
-        h.run_steps(2);
-        assert!(std::time::Instant::now() < deadline, "timed out waiting for the startup prompt");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    h.get_by_label("LATER").click();
-    h.run_steps(3);
+#[test]
+fn a_copy_without_the_installer_is_sent_to_the_download_page() {
+    let mut h = app(Ok(Some(newer())), true, false, &Arc::default());
+    until(&mut h, |h| h.query_by_label("Open the download page").is_some());
+    assert!(h.query_by_label("Update and restart").is_none());
 }

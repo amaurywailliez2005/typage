@@ -111,8 +111,11 @@ fn split_right_from_the_tab_menu_shows_two_panes_each_with_its_own_zoom() {
     let (left, right) = (h.state().views[order].viewport_rect(), h.state().views[quote].viewport_rect());
     assert!(left.width() > 200.0 && right.width() > 200.0, "{left:?} {right:?}");
     assert!(right.left() >= left.right(), "{left:?} {right:?}");
-    // The second pane has its own strip with its tab; the main strip no longer shows it.
-    assert_eq!(h.query_all_by_role_and_label(Role::Tab, "quote.pdf").count(), 1);
+    // Both tabs stay in the one strip at the top, the second pane's last.
+    let (first, second) = (h.get_by_role_and_label(Role::Tab, "order.pdf").rect(), h.get_by_role_and_label(Role::Tab, "quote.pdf").rect());
+    assert!(first.bottom() <= left.top() && second.bottom() <= right.top(), "{first:?} {second:?}");
+    assert!(second.left() > first.right() && (second.top() - first.top()).abs() < 1.0, "{first:?} {second:?}");
+    assert!((left.top() - right.top()).abs() < 1.0, "nothing above the second pane's page: {left:?} {right:?}");
     assert_eq!(h.state().active, Some(quote), "the tab split into the pane is active");
     // ⌘+ zooms the active pane only.
     let before = (h.state().views[order].zoom, h.state().views[quote].zoom);
@@ -287,7 +290,7 @@ fn a_tab_dropped_on_the_right_half_of_the_page_splits_right_with_it() {
     assert_eq!(h.state().views[index(&h, "two.pdf")].place(), Place::Main);
     // Dragged back onto the main strip, it rejoins it and split view ends.
     let strip = h.get_by_role_and_label(Role::Tab, "two.pdf").rect();
-    drag_tab(&mut h, "one.pdf", strip.right_center() + egui::vec2(40.0, 0.0));
+    drag_tab(&mut h, "one.pdf", strip.center());
     assert!(h.state().panes.split.is_none());
     assert_eq!(places(&h), [Place::Main, Place::Main]);
     // Let go outside the window, a tab moves along the strip as before split view (here to the
@@ -306,8 +309,7 @@ fn closing_the_second_panes_tab_from_its_strip_keeps_the_program_running() {
     h.key_press_modifiers(Modifiers::COMMAND, Key::Backslash);
     h.run_steps(3);
     assert_eq!(places(&h), [Place::Main, Place::Second]);
-    let main_right = h.state().views[0].viewport_rect().right();
-    let tab = h.get_all_by_role_and_label(Role::Tab, "a.pdf").find(|t| t.rect().left() >= main_right).expect("the second pane's tab");
+    let tab = h.get_all_by_role_and_label(Role::Tab, "a.pdf").max_by(|a, b| a.rect().left().total_cmp(&b.rect().left())).expect("the second pane's tab");
     tab.click_secondary();
     h.run_steps(2);
     h.get_by_label("Close Tab").click();
@@ -358,4 +360,102 @@ fn the_active_panes_line_is_drawn_under_an_open_menu() {
         .expect("the tab's menu is painted");
     assert!(rects[menu].rect.intersects(line_rect), "the menu crosses the line: {:?} {line_rect:?}", rects[menu].rect);
     assert!(line < menu, "the line was painted over the open menu");
+}
+
+/// Typage: the title bar's button puts another open PDF, or one opened from disk, beside the
+/// current one, and goes back to a single view.
+#[test]
+fn the_title_bar_button_puts_another_pdf_beside_the_current_one() {
+    let mut h = harness(&["cours.pdf", "exercices.pdf"]);
+    h.get_by_label("Two PDFs side by side").click();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "cours.pdf").click();
+    h.run_steps(4);
+    let (cours, exercices) = (index(&h, "cours.pdf"), index(&h, "exercices.pdf"));
+    assert_eq!(h.state().views[cours].place(), Place::Second);
+    let (left, right) = (h.state().views[exercices].viewport_rect(), h.state().views[cours].viewport_rect());
+    assert!(right.left() >= left.right() && left.width() > 200.0 && right.width() > 200.0, "{left:?} {right:?}");
+    h.get_by_label("Two PDFs side by side").click();
+    h.run_steps(3);
+    // (The menu's, not the rail's button of the same name further down.)
+    let back = h.get_all_by_label("Back to a single view").min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).expect("in the menu");
+    back.click();
+    h.run_steps(4);
+    assert!(h.state().panes.split.is_none());
+    assert_eq!(places(&h), [Place::Main, Place::Main], "both stay open");
+    // One from disk: it opens on the right, the current one stays on the left.
+    let path = std::env::temp_dir().join(format!("typage-beside-{}.pdf", std::process::id()));
+    std::fs::write(&path, fixture(2)).unwrap();
+    h.state_mut().open_beside(&path.to_string_lossy());
+    wait(&mut h, "the file to open beside", |app| app.panes.split.is_some());
+    h.run_steps(3);
+    let opened = h.state().views.iter().position(|v| v.place() == Place::Second).expect("in the second pane");
+    let id = h.state().views[opened].id;
+    assert!(h.state().session.get(id).unwrap().name.starts_with("typage-beside"));
+    assert_eq!(places(&h).iter().filter(|p| **p == Place::Main).count(), 2);
+    let _ = std::fs::remove_file(&path);
+}
+
+/// Typage: one floating toolbar serves both PDFs. Picking a tool on it leaves the active pane as
+/// it is, and the tool then works in whichever pane is clicked.
+#[test]
+fn one_toolbar_serves_both_panes() {
+    let mut h = harness(&["right.pdf", "left.pdf"]);
+    let right = index(&h, "right.pdf");
+    h.state_mut().split_tab(right, false);
+    h.run_steps(4);
+    let (left, right) = (index(&h, "left.pdf"), index(&h, "right.pdf"));
+    assert_eq!(h.state().active, Some(right));
+    assert_eq!(h.query_all_by_label("Drag hotbar").count(), 1);
+    let bar = h.get_by_label("Drag hotbar").rect();
+    assert!(h.state().views[left].viewport_rect().contains_rect(bar), "{bar:?}");
+    // A tool picked on the bar, over the left pane, with the right one active.
+    let hand = h.get_by_label("Hand (H)").rect().center();
+    click_at(&mut h, hand);
+    assert!(h.state().quick_tool == pdfcraft_ui_egui::QuickTool::Hand);
+    assert_eq!(h.state().active, Some(right), "the toolbar isn't the left pane's");
+    // With Home in the main pane, the bar moves over the pages still shown.
+    h.state_mut().active = None;
+    h.run_steps(3);
+    if h.state().panes.split.is_some() {
+        let bar = h.get_by_label("Drag hotbar").rect();
+        assert!(h.state().views[right].viewport_rect().contains_rect(bar), "{bar:?}");
+    }
+}
+
+/// Typage: the rail's Split button puts the other open PDF beside this one, and back.
+#[test]
+fn the_rails_split_button_splits_and_goes_back_in_one_click() {
+    let mut h = harness(&["cours.pdf", "exercices.pdf"]);
+    h.get_by_label("Split the window").click();
+    h.run_steps(4);
+    assert_eq!(places(&h), [Place::Second, Place::Main], "the other PDF goes to the right");
+    assert_eq!(h.state().session.docs().len(), 2);
+    h.get_by_label("Back to a single view").click();
+    h.run_steps(4);
+    assert!(h.state().panes.split.is_none());
+    assert_eq!(h.state().views.len(), 2, "both stay open");
+}
+
+/// Typage: in split view the side panel names the document it is about, the one last clicked.
+#[test]
+fn the_side_panel_names_the_document_it_is_about() {
+    let mut h = harness(&["exercices.pdf", "cours.pdf"]);
+    for panel in [pdfcraft_ui_egui::RightPanel::Bookmarks, pdfcraft_ui_egui::RightPanel::Typst] {
+        h.state_mut().right = Some(panel);
+        h.run_steps(3);
+        let named = |h: &Harness<'static, PdfCraftApp>, name: &str| h.query_all_by_role_and_label(Role::Label, name).count();
+        assert_eq!((named(&h, "cours.pdf"), named(&h, "exercices.pdf")), (0, 0), "one document: its tab is enough");
+        h.state_mut().split_in_one_click();
+        h.run_steps(4);
+        for (shown, other) in [("cours.pdf", "exercices.pdf"), ("exercices.pdf", "cours.pdf")] {
+            let at = h.state().views[index(&h, shown)].viewport_rect().center();
+            click_at(&mut h, at);
+            h.run_steps(2);
+            assert_eq!((named(&h, shown), named(&h, other)), (1, 0), "{panel:?}");
+        }
+        h.state_mut().split_in_one_click();
+        h.run_steps(3);
+        h.state_mut().active = Some(index(&h, "cours.pdf"));
+    }
 }

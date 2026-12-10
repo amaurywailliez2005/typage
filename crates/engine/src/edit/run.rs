@@ -53,6 +53,9 @@ pub(crate) fn check_permission(edit: &Edit, p: &pdfcraft_cos::Permissions) -> Re
         | Edit::AddAnnotation(_)
         | Edit::PasteComments { .. }
         | Edit::AddCustomStamp { .. }
+        | Edit::AddTypstStamp { .. }
+        | Edit::EditTypstStamp { .. }
+        | Edit::WrapTypstStamp { .. }
         | Edit::AddModel3d { .. }
         | Edit::DeleteAnnotation { .. }
         | Edit::SetAnnotationContents { .. }
@@ -190,7 +193,7 @@ fn note_skipped(doc: &mut pdfcraft_cos::Document, report: &pdfcraft_xfdf::Report
     let more = report.skipped.len().saturating_sub(shown.len());
     let more = if more > 0 { format!("; and {more} more") } else { String::new() };
     doc.note_repair(format!(
-        "imported {} comment{} without the appearance the file gave {} (PdfCraft draws it where it can; it may look different or not show): {}{more}",
+        "imported {} comment{} without the appearance the file gave {} (Typage draws it where it can; it may look different or not show): {}{more}",
         report.skipped.len(),
         if report.skipped.len() == 1 { "" } else { "s" },
         if report.skipped.len() == 1 { "it" } else { "them" },
@@ -646,11 +649,18 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
         Edit::PasteComments { xfdf, page, offset } => {
             // Names from the edit's own id generator: unique to this paste within the document.
             let prefix = cx.meta().id;
+            let before = pdfcraft_annot::annotation_count(doc, *page);
             let report = pdfcraft_xfdf::import_comments(doc, xfdf, Some(*page), Some(&prefix), *offset)?;
             if report.comments == 0 {
                 return Err(EditError::Invalid("the clipboard holds no comments".into()));
             }
             note_skipped(doc, &report);
+            // Typage: copied from a page turned another way, they still read upright here.
+            for index in before..pdfcraft_annot::annotation_count(doc, *page) {
+                if pdfcraft_annot::turn_to_page(doc, *page, index)? {
+                    fit_typst_stamp(doc, cx, *page, index)?;
+                }
+            }
         }
         Edit::AddCustomStamp { page, rect, name, file, author, line } => {
             let src = mark_source(doc, file)?;
@@ -675,6 +685,16 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
             let index = pdfcraft_annot::add_annotation(doc, &new, &cx.meta())?;
             pdfcraft_annot::orient_image_stamp(doc, *page, index, rotation)?;
         }
+        Edit::AddTypstStamp { page, at, scale, source, author, max_width, link } => {
+            let width = typst_fit(source, typst_room(doc, *page, *at, *max_width), *scale)?;
+            add_typst_stamp(doc, cx, *page, TypstPlace { at: *at, scale: *scale, width, link: *link }, source, author)?;
+        }
+        Edit::EditTypstStamp { page, index, source, author, max_width } => {
+            edit_typst_stamp(doc, cx, *page, *index, source, author, *max_width)?;
+        }
+        Edit::WrapTypstStamp { page, index, width } => {
+            wrap_typst_stamp(doc, cx, *page, *index, *width)?;
+        }
         Edit::AddModel3d { page, rect, model, poster, activation, name } => {
             // A file that is not a model is refused before its poster is brought in.
             pdfcraft_annot::check_model(model)?;
@@ -685,7 +705,9 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
             let new = pdfcraft_annot::NewModel3d { page: *page, rect: *rect, model, activation: *activation, poster, contents: name };
             pdfcraft_annot::add_3d_model(doc, &new, &cx.meta())?;
         }
-        Edit::DeleteAnnotation { page, index } => pdfcraft_annot::delete_annotation(doc, *page, *index)?,
+        Edit::DeleteAnnotation { page, index } => {
+            pdfcraft_annot::delete_annotation(doc, *page, *index)?;
+        }
         Edit::SetAnnotationContents { page, index, text } => pdfcraft_annot::set_contents(doc, *page, *index, text, &cx.meta())?,
         Edit::ReplyToAnnotation { page, index, text, author } => {
             pdfcraft_annot::add_reply(doc, *page, *index, text, author, &cx.meta())?;
@@ -1214,3 +1236,149 @@ fn run_batch(doc: &mut pdfcraft_cos::Document, edits: &[Edit], cx: &mut EditCtx)
     }
     Ok(())
 }
+
+/// Typage: the stamp of a Typst annotation. `source` is compiled offline (`pdfcraft_typst`), its
+/// one-page PDF becomes the stamp's picture (a form XObject, so it stays vector in every reader),
+/// and the code is kept under `/PdfBestTypst`. With `width` (in points as Typst lays it out), its
+/// lines wrap to that width, kept under `/PdfBestTypstWidth`. Returns the annotation's index.
+/// Where a Typst annotation goes: its top-left corner (user space), its scale, and the width its
+/// lines wrap to in points as Typst lays it out (`None`: its natural width).
+pub(crate) struct TypstPlace {
+    pub(crate) at: [f64; 2],
+    pub(crate) scale: f64,
+    pub(crate) width: Option<f64>,
+    /// The passage of the page the annotation is linked to (user space), if any.
+    link: Option<[f64; 4]>,
+}
+
+fn add_typst_stamp(doc: &mut pdfcraft_cos::Document, cx: &mut EditCtx, page: usize, place: TypstPlace, source: &str, author: &str) -> Result<usize, EditError> {
+    let TypstPlace { at, scale, width, link } = place;
+    if !(scale.is_finite() && scale > 0.0) {
+        return Err(EditError::Invalid(format!("Typst annotation scale {scale}")));
+    }
+    if !at.iter().all(|v| v.is_finite()) {
+        return Err(EditError::Invalid("Typst annotation position".into()));
+    }
+    let width = width.filter(|w| w.is_finite()).map(|w| w.clamp(pdfcraft_typst::MIN_WIDTH, pdfcraft_typst::MAX_WIDTH));
+    let drawn = pdfcraft_typst::compile_wrapped(source, width).map_err(|e| EditError::Invalid(format!("Typst : {e}")))?;
+    let file = crate::MarkFile { name: "Typst".into(), bytes: Arc::new(drawn.pdf), page: 0 };
+    let src = mark_source(doc, &file)?;
+    let size = (src.size.0.max(1.0), src.size.1.max(1.0));
+    let (w, h) = (size.0 * scale, size.1 * scale);
+    // On a turned (landscape) page it is turned with the page, so it reads upright.
+    let rotation = pdfcraft_organize::page_rotation(doc, page)?;
+    let rect = crate::typst_rect(rotation, at, (w, h));
+    let shape = Shape::CustomStamp { rect, name: "Typst".into(), picture: src.xobject, image: false, size, line: None };
+    let style = pdfcraft_annot::Style::default_for(&shape);
+    let new = NewAnnotation { page, shape, style, contents: "Annotation Typst".into(), author: author.into() };
+    let index = pdfcraft_annot::add_annotation(doc, &new, &cx.meta())?;
+    pdfcraft_annot::orient_image_stamp(doc, page, index, rotation)?;
+    pdfcraft_annot::set_private_text(doc, page, index, pdfcraft_typst::SOURCE_KEY, source)?;
+    if let Some(width) = width {
+        pdfcraft_annot::set_private_text(doc, page, index, pdfcraft_typst::WIDTH_KEY, &format!("{width:.2}"))?;
+    }
+    if let Some(link) = link.filter(|r| r.iter().all(|v| v.is_finite())) {
+        pdfcraft_annot::set_private_text(doc, page, index, pdfcraft_typst::LINK_KEY, &pdfcraft_typst::link_text(link))?;
+    }
+    Ok(index)
+}
+
+/// Typage: the space a Typst annotation keeps from the right edge of the page, in points (5 mm).
+const TYPST_PAGE_MARGIN: f64 = 72.0 * 5.0 / 25.4;
+/// Typage: the narrowest a Typst annotation is made to fit the page, in points (2 cm), so one
+/// placed right at the edge still has room for a few words a line.
+const TYPST_NARROWEST: f64 = 72.0 * 2.0 / 2.54;
+
+/// Typage: the widest a Typst annotation whose left edge is at `left` may be on `page`: no
+/// wider than `max_width` when given, and never past the page's right edge, less a margin.
+fn typst_room(doc: &pdfcraft_cos::Document, page: usize, at: [f64; 2], max_width: Option<f64>) -> Option<f64> {
+    let crop = pdfcraft_organize::page_boxes(doc).ok().and_then(|b| b.get(page).map(|boxes| boxes[1]));
+    let rotation = pdfcraft_organize::page_rotation(doc, page).unwrap_or(0);
+    // From its left edge to the right edge of the page, as the page is shown.
+    let to_edge = |c: [f64; 4]| match rotation {
+        90 => c[3] - at[1],
+        180 => at[0] - c[0],
+        270 => at[1] - c[1],
+        _ => c[2] - at[0],
+    };
+    let room = crop.map(|c| (to_edge(c) - TYPST_PAGE_MARGIN).max(TYPST_NARROWEST)).filter(|r| r.is_finite());
+    match (max_width.filter(|m| m.is_finite() && *m > 0.0), room) {
+        (Some(m), Some(r)) => Some(m.min(r)),
+        (m, r) => m.or(r),
+    }
+}
+
+/// Typage: the width (in points as Typst lays it out) `source` wraps to so that, drawn at
+/// `scale`, it is no wider than `max_width` user-space units; `None` when it fits as it is.
+fn typst_fit(source: &str, max_width: Option<f64>, scale: f64) -> Result<Option<f64>, EditError> {
+    let max = max_width.filter(|m| m.is_finite() && *m > 0.0).map(|m| m / scale.max(1e-6));
+    pdfcraft_typst::fit_width(source, max).map_err(|e| EditError::Invalid(format!("Typst : {e}")))
+}
+
+/// Typage: a Typst annotation's code and its place: top-left corner, scale (the stamp's width
+/// over the width Typst drew), the width its lines wrap to and the passage it is linked to.
+pub(crate) fn typst_stamp_layout(doc: &pdfcraft_cos::Document, page: usize, index: usize) -> Result<(String, TypstPlace), EditError> {
+    let source = pdfcraft_annot::private_text(doc, page, index, pdfcraft_typst::SOURCE_KEY)
+        .ok_or_else(|| EditError::Invalid(format!("comment {} on page {} is not a Typst annotation", index + 1, page + 1)))?;
+    let (rect, natural) = pdfcraft_annot::stamp_geometry(doc, page, index).ok_or(pdfcraft_annot::AnnotError::NoSuchAnnotation { page, index })?;
+    // On a turned page it is drawn turned, so it reads upright; one turned another way (the page
+    // was turned since) will be drawn upright about the same middle.
+    let rotation = pdfcraft_organize::page_rotation(doc, page).unwrap_or(0);
+    let turn = pdfcraft_annot::appearance_turn(doc, page, index);
+    let (_, (w, h)) = crate::typst_corner(turn, rect);
+    let (uw, uh) = if matches!(rotation, 90 | 270) { (h, w) } else { (w, h) };
+    let (mx, my) = ((rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0);
+    let (at, _) = crate::typst_corner(rotation, [mx - uw / 2.0, my - uh / 2.0, mx + uw / 2.0, my + uh / 2.0]);
+    let scale = (w / natural.0.max(1e-6)).clamp(0.01, 100.0);
+    let width = pdfcraft_annot::private_text(doc, page, index, pdfcraft_typst::WIDTH_KEY).and_then(|t| t.trim().parse::<f64>().ok()).filter(|w| w.is_finite());
+    let link = pdfcraft_annot::private_text(doc, page, index, pdfcraft_typst::LINK_KEY).and_then(|t| pdfcraft_typst::parse_link(&t));
+    Ok((source, TypstPlace { at, scale, width, link }))
+}
+
+/// Typage: replace a Typst annotation's code, keeping its top-left corner, its scale and the
+/// width its lines wrap to.
+fn edit_typst_stamp(doc: &mut pdfcraft_cos::Document, cx: &mut EditCtx, page: usize, index: usize, source: &str, author: &str, max_width: Option<f64>) -> Result<(), EditError> {
+    let (_, mut place) = typst_stamp_layout(doc, page, index)?;
+    if place.width.is_none() {
+        place.width = typst_fit(source, typst_room(doc, page, place.at, max_width), place.scale)?;
+    }
+    // Compiled first: code with errors leaves the annotation as it was.
+    pdfcraft_typst::compile_wrapped(source, place.width).map_err(|e| EditError::Invalid(format!("Typst : {e}")))?;
+    pdfcraft_annot::delete_annotation(doc, page, index)?;
+    let new = add_typst_stamp(doc, cx, page, place, source, author)?;
+    // It keeps its place in the page's list, so the Typst editor still points at it.
+    pdfcraft_annot::place_in_list(doc, page, new, index)?;
+    Ok(())
+}
+
+/// Typage: a Typst annotation wider than its page (pasted from a landscape page onto a portrait
+/// one) wraps its lines to fit; anything else is left as it is.
+fn fit_typst_stamp(doc: &mut pdfcraft_cos::Document, cx: &mut EditCtx, page: usize, index: usize) -> Result<(), EditError> {
+    if pdfcraft_annot::private_text(doc, page, index, pdfcraft_typst::SOURCE_KEY).is_none() {
+        return Ok(());
+    }
+    let Some((rect, _)) = pdfcraft_annot::stamp_geometry(doc, page, index) else { return Ok(()) };
+    let rotation = pdfcraft_organize::page_rotation(doc, page)?;
+    let (at, (width, _)) = crate::typst_corner(rotation, rect);
+    match typst_room(doc, page, at, None) {
+        Some(room) if width > room + TYPST_PAGE_MARGIN => wrap_typst_stamp(doc, cx, page, index, room),
+        _ => Ok(()),
+    }
+}
+
+/// Typage: [`Edit::WrapTypstStamp`]: the same code and scale laid out `width` user-space units
+/// wide, so its text keeps its size and wraps; it keeps its top-left corner and its author.
+fn wrap_typst_stamp(doc: &mut pdfcraft_cos::Document, cx: &mut EditCtx, page: usize, index: usize, width: f64) -> Result<(), EditError> {
+    if !(width.is_finite() && width > 0.0) {
+        return Err(EditError::Invalid(format!("Typst annotation width {width}")));
+    }
+    let (source, mut place) = typst_stamp_layout(doc, page, index)?;
+    let author = pdfcraft_annot::private_text(doc, page, index, b"T").unwrap_or_default();
+    place.width = Some(width / place.scale);
+    pdfcraft_typst::compile_wrapped(&source, place.width).map_err(|e| EditError::Invalid(format!("Typst : {e}")))?;
+    pdfcraft_annot::delete_annotation(doc, page, index)?;
+    let new = add_typst_stamp(doc, cx, page, place, &source, &author)?;
+    pdfcraft_annot::place_in_list(doc, page, new, index)?;
+    Ok(())
+}
+

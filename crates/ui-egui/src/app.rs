@@ -8,7 +8,7 @@ use super::state::{OpenOutcome, OpenRequest, PendingRemoteLink};
 use super::*;
 
 mod clipboard;
-mod commands;
+pub(crate) mod commands;
 mod control;
 mod files;
 mod frame;
@@ -44,7 +44,7 @@ impl PdfCraftApp {
         let mark = if dirty { " •" } else { "" };
         let titled = |name: Option<String>| {
             name.or_else(|| self.combine_showing().then(|| tl!("Combine files").to_owned()))
-                .map_or_else(|| "PdfCraft".to_owned(), |name| format!("{name}{mark} — PdfCraft"))
+                .map_or_else(|| "Typage".to_owned(), |name| format!("{name}{mark} — Typage"))
         };
         let title = titled(front.and_then(|i| crate::canvas::tab_label(self, i)));
         // The web page's title is what an embedding host reads to tell which file opened, so it
@@ -278,6 +278,15 @@ impl PdfCraftApp {
             image_import: None,
             custom_stamps: Vec::new(),
             stamp_draft: Default::default(),
+            typst_draft: Default::default(),
+            typst_favorites: Vec::new(),
+            typst_keys: crate::tools::typst_ui::default_box_keys(),
+            typst_wrap_cm: crate::tools::typst_ui::DEFAULT_WRAP_CM,
+            typst_prefs: Default::default(),
+            keymap: Default::default(),
+            shortcut_recording: None,
+            shortcut_held: egui::Modifiers::NONE,
+            shortcut_filter: String::new(),
             optimize_draft: OptimizeDraft::default(),
             optimize_run: None,
             scan_clean_draft: scan_clean_ui::ScanCleanDraft::default(),
@@ -593,6 +602,8 @@ impl eframe::App for PdfCraftApp {
 
 impl PdfCraftApp {
     fn logic_unguarded(&mut self, ctx: &egui::Context) {
+        // Typage: menus, tooltips and the palette write the person's own shortcuts.
+        crate::keymap::install(ctx, &self.keymap);
         #[cfg(test)]
         self.injected_panic(crate::frame_guard::FramePart::Logic);
         self.ctx = Some(ctx.clone());

@@ -1,58 +1,51 @@
-name: Release
+# Publie Typage quand on pousse une étiquette « v1.2.3 » :
+#   git tag v1.2.3
+#   git push origin v1.2.3
+# GitHub construit Typage-Setup.exe et prépare une version « brouillon » : relisez-la, puis cliquez
+# sur « Publish release ». Les Typage déjà installés proposent alors la mise à jour.
+#
+# Les mêmes scripts que sur l'ordinateur (dossier outils) sont utilisés. Aucun secret à régler.
+name: Publier une version
 
 on:
-  # A nightly dry run on main: every release build except macOS, nothing signed or released
-  # (craft-common-actions release.yml `dry-run`). Finds release-only breakage before release day.
-  schedule:
-    - cron: "20 2 * * *"
   push:
-    branches: [release]
-  workflow_dispatch:
-    inputs:
-      version:
-        description: "Version override for a test run, e.g. 0.2.0-rc.1 (empty: Cargo.toml)"
-        type: string
-        default: ""
+    tags: ["v*"]
 
 permissions:
   contents: write
-  packages: write
-
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
 
 jobs:
-  # Regenerates contributors/contributors.json for the release commit; every build bundles it.
-  credits:
-    permissions:
-      contents: read
-      pull-requests: read
-    uses: storytold/craft-common-actions/.github/workflows/refresh-contributors.yml@main
-  release:
-    needs: credits
-    # Intentionally tracked at @main (not SHA-pinned) so org-wide CI improvements, security fixes, and build optimizations propagate without PR churn across all craftapp repos.
-    uses: storytold/craft-common-actions/.github/workflows/release.yml@main
-    with:
-      dry-run: ${{ github.event_name == 'schedule' }}
-      app-name: pdfcraft
-      app-title: PdfCraft
-      craft-fonts-ref: b076417b5880bd4154bd22f00695b1d28c6bea83
-      version: ${{ inputs.version }}
-      contributors-artifact: ${{ needs.credits.outputs.artifact-name }}
-    secrets:
-      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-      KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
-      APPLE_ID: ${{ secrets.APPLE_ID }}
-      APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
-      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-      AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
-      AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
-      AZURE_CERT_PROFILE: ${{ secrets.AZURE_CERT_PROFILE }}
-      LINUX_SIGNING_KEY: ${{ secrets.LINUX_SIGNING_KEY }}
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 300
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      # Des fichiers de test ont des chemins longs.
+      - run: git config --global core.longpaths true
+      - uses: actions/checkout@v5
+      # Le numéro affiché par Typage = celui de l'étiquette : sinon la mise à jour serait proposée sans fin.
+      - name: Numéro de version = étiquette
+        run: .\outils\version.ps1 $env:GITHUB_REF_NAME.Substring(1)
+      - name: Garder les pièces téléchargées
+        uses: actions/cache@v4
+        with:
+          path: .deps
+          key: reserve-${{ hashFiles('outils/preparer-reserve.ps1', 'rust-toolchain.toml') }}-${{ github.ref_name }}
+          restore-keys: reserve-${{ hashFiles('outils/preparer-reserve.ps1', 'rust-toolchain.toml') }}-
+      - name: Télécharger les pièces
+        run: .\outils\preparer-reserve.ps1
+      - name: Construire Typage
+        run: .\outils\construire.ps1 -Final
+      - name: Outil d'installation (NSIS)
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
+      - name: Fabriquer l'installateur
+        run: .\outils\installateur.ps1
+      - name: Préparer la version (brouillon)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME dist\Typage-Setup.exe --draft --title "Typage $env:GITHUB_REF_NAME" --notes "Telechargez Typage-Setup.exe ci-dessous (Windows 10 et 11, 64 bits)."
+          exit $LASTEXITCODE

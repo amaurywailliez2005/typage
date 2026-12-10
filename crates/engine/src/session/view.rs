@@ -3,7 +3,71 @@ use super::{
     apply_layer_state, comment_summary, display_config, local_utc_offset, outline_rows, parse_ymd, render_threads, use_layer_choices,
 };
 
+/// Typage: one Typst annotation of a document, for the list of them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TypstNote {
+    pub page: usize,
+    /// Its position in the page's `/Annots` (how edits address it).
+    pub index: usize,
+    pub source: String,
+    /// The passage it is linked to (user space), if any.
+    pub link: Option<[f64; 4]>,
+}
+
+/// Typage: where a Typst annotation is drawn ([`Session::typst_layout`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TypstLayout {
+    pub at: [f64; 2],
+    pub scale: f64,
+    pub width: Option<f64>,
+}
+
 impl Session {
+    /// Typage: every Typst annotation of document `id`, in page order, read in one walk.
+    pub fn typst_notes(&self, id: DocId) -> Vec<TypstNote> {
+        let Some(doc) = self.get(id) else { return Vec::new() };
+        let read = |cos: &pdfcraft_cos::Document| {
+            pdfcraft_annot::private_texts(cos, pdfcraft_typst::SOURCE_KEY)
+                .into_iter()
+                .map(|(page, index, source)| {
+                    let link = pdfcraft_annot::private_text(cos, page, index, pdfcraft_typst::LINK_KEY).and_then(|t| pdfcraft_typst::parse_link(&t));
+                    TypstNote { page, index, source, link }
+                })
+                .collect()
+        };
+        match doc.editor.as_ref() {
+            Some(editor) => read(&editor.cos),
+            None => pdfcraft_cos::Document::open_with_password(doc.bytes.clone(), None).map(|cos| read(&cos)).unwrap_or_default(),
+        }
+    }
+
+    /// Typage: where the Typst annotation at `(page, index)` is drawn: its top-left corner (user
+    /// space), its size against Typst's own, and the width its lines wrap to (Typst points).
+    pub fn typst_layout(&self, id: DocId, page: usize, index: usize) -> Option<TypstLayout> {
+        let doc = self.get(id)?;
+        let read = |cos: &pdfcraft_cos::Document| {
+            crate::edit::typst_stamp_layout(cos, page, index).ok().map(|(_, p)| TypstLayout { at: p.at, scale: p.scale, width: p.width })
+        };
+        match doc.editor.as_ref() {
+            Some(editor) => read(&editor.cos),
+            None => read(&pdfcraft_cos::Document::open_with_password(doc.bytes.clone(), None).ok()?),
+        }
+    }
+
+    /// Typage: the Typst code kept in the comment at `(page, index)` of document `id`, when it
+    /// is a Typst annotation (None for any other comment).
+    pub fn typst_source(&self, id: DocId, page: usize, index: usize) -> Option<String> {
+        let doc = self.get(id)?;
+        let key = pdfcraft_typst::SOURCE_KEY;
+        match doc.editor.as_ref() {
+            Some(editor) => pdfcraft_annot::private_text(&editor.cos, page, index, key),
+            None => {
+                let cos = pdfcraft_cos::Document::open_with_password(doc.bytes.clone(), None).ok()?;
+                pdfcraft_annot::private_text(&cos, page, index, key)
+            }
+        }
+    }
+
     pub fn new() -> Self {
         Self::default()
     }

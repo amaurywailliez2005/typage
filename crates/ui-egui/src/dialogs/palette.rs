@@ -66,9 +66,10 @@ pub fn show(app: &mut PdfCraftApp, ctx: &egui::Context) {
                 Hit {
                     group: None,
                     label: translated,
-                    detail: spec
-                        .shortcut_for(crate::commands::mac_shortcuts(ctx))
-                        .map(|k| crate::commands::shortcut_label(ctx, k))
+                    detail: app
+                        .keymap
+                        .binding(spec, crate::commands::mac_shortcuts(ctx))
+                        .map(|b| b.label(ctx))
                         .unwrap_or_else(|| tl!(spec.menu.unwrap_or("Command")).to_string()),
                     icon: spec.icon,
                     command: Some(spec.id),

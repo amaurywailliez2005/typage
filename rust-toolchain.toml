@@ -1,0 +1,5 @@
+# Typage: the Rust version is fixed so that a future Rust release can't break the build.
+# Change it on purpose only, then run every test again.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
