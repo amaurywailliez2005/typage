@@ -64,8 +64,8 @@ Installed-Size: $(du -sk "$ARBRE/usr" | cut -f1)
 Section: graphics
 Priority: optional
 Homepage: https://github.com/amaurywailliez2005/typage
-Depends: libc6 (>= 2.35), libgcc-s1, libxkbcommon0, libvulkan1 | libegl1
-Recommends: cups-client, libwayland-client0, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxrandr2, mesa-vulkan-drivers, xdg-desktop-portal
+Depends: libc6 (>= 2.35), libgcc-s1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxrandr2, libvulkan1 | libegl1
+Recommends: cups-client, mesa-vulkan-drivers, xdg-desktop-portal
 Description: Éditeur de PDF avec annotations Typst
  Lire, annoter, remplir, signer, organiser et modifier des PDF, sans internet.
  Les formules, tableaux et encadrés s'écrivent en Typst.

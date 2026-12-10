@@ -77,6 +77,11 @@ jobs:
         run: ./outils/licences.ps1 -Cible x86_64-unknown-linux-gnu
       - name: Construire Typage (.AppImage et .deb)
         run: bash packaging/linux/typage.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Typage-Linux
+          path: dist/Typage-Linux.*
+          if-no-files-found: error
       - name: Essayer l'installation et l'ouverture d'un PDF
         run: bash packaging/essai.sh linux
       - uses: actions/upload-artifact@v4
@@ -84,11 +89,6 @@ jobs:
         with:
           name: Essai-Linux
           path: dist/essai
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Typage-Linux
-          path: dist/Typage-Linux.*
-          if-no-files-found: error
 
   mac:
     runs-on: macos-latest
@@ -107,6 +107,11 @@ jobs:
         run: ./outils/licences.ps1 -Cible aarch64-apple-darwin
       - name: Construire Typage (.dmg)
         run: bash packaging/macos/typage.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Typage-Mac
+          path: dist/Typage-macOS.dmg
+          if-no-files-found: error
       - name: Essayer l'ouverture d'un PDF
         run: bash packaging/essai.sh mac
       - uses: actions/upload-artifact@v4
@@ -114,11 +119,6 @@ jobs:
         with:
           name: Essai-Mac
           path: dist/essai
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Typage-Mac
-          path: dist/Typage-macOS.dmg
-          if-no-files-found: error
 
   # Une seule version, avec les fichiers des trois systèmes : s'il en manque un, rien n'est préparé
   # (onglet Actions ▸ « Re-run failed jobs » refait seulement celui qui a échoué).

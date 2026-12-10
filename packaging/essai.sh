@@ -11,6 +11,12 @@ mkdir -p "$ESSAI"
 PRIVE="$(mktemp -d)"
 PDF="$PWD/crates/ui-egui/tests/data/form.pdf"
 
+# Le message s'affiche aussi en haut de la page de l'exécution, avec ce que Typage a écrit.
+rater() { # nom, raison
+  echo "::error::$1 : $2%0A$(tail -c 3000 "$ESSAI/$1.txt" | tr '\n' '~' | sed 's/~/%0A/g')"
+  exit 1
+}
+
 # nom, puis la commande à lancer
 ouvrir() {
   local nom="$1"
@@ -22,10 +28,10 @@ ouvrir() {
     sleep 1
   done
   sleep 15
-  if [[ "$SYSTEME" = mac ]]; then screencapture -x "$ESSAI/$nom.png" || true; else import -window root "$ESSAI/$nom.png"; fi
+  if [[ "$SYSTEME" = mac ]]; then screencapture -x "$ESSAI/$nom.png" || true; else import -window root "$ESSAI/$nom.png" || rater "$nom" "pas d'image de l'écran"; fi
   cat "$ESSAI/$nom.txt"
-  [[ -f "$PRIVE/$nom.json" ]] || { echo "$nom : Typage ne s'est pas ouvert"; exit 1; }
-  kill -0 "$processus" || { echo "$nom : Typage s'est fermé tout seul"; exit 1; }
+  [[ -f "$PRIVE/$nom.json" ]] || rater "$nom" "Typage ne s'est pas ouvert"
+  kill -0 "$processus" || rater "$nom" "Typage s'est fermé tout seul"
   kill "$processus"
   wait "$processus" 2>/dev/null || true
   echo "OK : $nom"
