@@ -3394,6 +3394,8 @@ pub fn document_area(app: &mut PdfCraftApp, index: usize, ui: &mut egui::Ui) {
     // Text selection runs for the Select tool and for the markup tools (highlight…).
     let selects_text = tool_selects_text(tool, preparing);
     let prefs = &app.comment_prefs;
+    // Typage: the pin keeps a field tool too, to place several fields in a row.
+    let keep_tool = app.comment_prefs.pinned;
     let redact_mark = (app.redact_prefs.hover_fill, app.redact_prefs.opacity);
     let units = app.units;
     let allowed = doc.allows_annotation();
@@ -3607,7 +3609,8 @@ pub fn document_area(app: &mut PdfCraftApp, index: usize, ui: &mut egui::Ui) {
         tool = QuickTool::Select;
     }
     // One field, then back to selecting (Acrobat's default without "Keep tools pinned").
-    if field_placed {
+    // Typage: the radio button tool stays too: a group needs a button for each choice.
+    if field_placed && !keep_tool && tool != QuickTool::Field(crate::prepare::FieldTool::Radio) {
         tool = QuickTool::Select;
     }
     if matches!(field_menu, Some(FieldMenu::Properties)) {

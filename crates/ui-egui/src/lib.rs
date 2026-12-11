@@ -735,6 +735,8 @@ pub struct PdfCraftApp {
     pub page_clipboard: Option<PageClip>,
     /// Copied comments (XFDF), to paste into this or another document (M14).
     pub comment_clipboard: Option<CommentClip>,
+    /// Typage: form fields copied while preparing a form, to paste into this or another document.
+    pub field_clipboard: Option<prepare::FieldClip>,
     /// Objects copied together in Edit a PDF, to paste into this or another document (#5989).
     pub object_clipboard: Option<pdfcraft_engine::ObjectClipboard>,
     /// What copying them put on the system clipboard (see [`app::ObjectClipMark`]).

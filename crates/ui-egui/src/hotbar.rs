@@ -506,6 +506,15 @@ fn active_tool_controls(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens, ve
         // After the text's own controls, so they keep their place in a bar that scrolls.
         fill_text_border_controls(ui, app, selected_fill_text(app), vertical);
     }
+    // Typage: a field tool stays selected with the pin, to place several fields one after another.
+    if let QuickTool::Field(_) = app.quick_tool {
+        controls_divider(ui, t, vertical);
+        let pinned = app.comment_prefs.pinned;
+        if icons::button(ui, "pin", 32.0, pinned, if pinned { tl!("Keep tool selected: on") } else { tl!("Keep tool selected") }).clicked() {
+            app.comment_prefs.pinned = !pinned;
+        }
+        radio_group_controls(ui, app, vertical);
+    }
     if let QuickTool::Comment(tool) = app.quick_tool {
         controls_divider(ui, t, vertical);
         // Text boxes and callouts: the border's own colour, for new ones and the selected one
@@ -1188,5 +1197,43 @@ mod tests {
         assert!(matches_search(ink, "comment.ink"), "command ID must still match");
         assert!(!matches_search(ink, "introuvable"));
         crate::i18n::set_current(crate::i18n::Lang::EN);
+    }
+}
+
+/// Typage: with the radio button tool, the group the next button joins (one more choice of the
+/// selected group: ticking one unticks the others), and a button to start a new group instead.
+fn radio_group_controls(ui: &mut egui::Ui, app: &mut PdfCraftApp, vertical: bool) {
+    if app.quick_tool != QuickTool::Field(crate::prepare::FieldTool::Radio) {
+        return;
+    }
+    let Some((i, id)) = app.active_ids() else { return };
+    let group = app.views[i].prepare.selected.as_ref().and_then(|(n, _)| {
+        let f = app.session.get(id)?.form.iter().find(|f| &f.name == n && f.kind == pdfcraft_engine::FormFieldKind::Radio)?;
+        Some((f.name.clone(), f.widgets.len()))
+    });
+    match group {
+        Some((name, n)) => {
+            let n = n.to_string();
+            let joins = crate::i18n::fmt(tl!("Next button: one more choice of “{group}” ({n} already)"), &[("group", &name), ("n", &n)]);
+            let why = tl!("Ticking one button of a group unticks the others");
+            if !vertical {
+                ui.label(&joins).on_hover_text(why);
+            }
+            let hover = format!("{joins}\n{why}\n{}", tl!("The next button starts another question"));
+            let new_group = if vertical {
+                icons::button(ui, "plus", 32.0, false, tl!("New group")).on_hover_text(hover)
+            } else {
+                ui.button(tl!("New group")).on_hover_text(hover)
+            };
+            if new_group.clicked() {
+                let prep = &mut app.views[i].prepare;
+                prep.selected = None;
+                prep.also.clear();
+            }
+        }
+        None if !vertical => {
+            ui.label(tl!("Next button: starts a new group; the buttons after it join it"));
+        }
+        None => {}
     }
 }

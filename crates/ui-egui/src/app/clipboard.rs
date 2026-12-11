@@ -62,6 +62,24 @@ impl PdfCraftApp {
                 .collect()
         });
         let free = self.dialog.is_none() && !self.palette_open && !self.page_keys.over() && !ctx.egui_wants_keyboard_input() && !self.is_preparing();
+        // Typage: preparing a form, Ctrl+C / Ctrl+V copy and paste the selected fields.
+        if self.is_preparing()
+            && self.dialog.is_none()
+            && !self.palette_open
+            && !self.page_keys.over()
+            && !ctx.egui_wants_keyboard_input()
+            && self.views.get(i).is_some_and(|v| v.forms.focus.is_none() && !v.organize)
+        {
+            let copy = ctx.input(|input| input.events.iter().any(|e| matches!(e, egui::Event::Copy)))
+                || ctx.input_mut(|input| input.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::C)));
+            let paste = !pastes.is_empty() || ctx.input_mut(|input| input.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::V)));
+            if copy {
+                self.copy_fields(i);
+            } else if paste {
+                self.paste_fields(i);
+            }
+            return;
+        }
         if !free || self.views.get(i).is_some_and(|v| v.forms.focus.is_some() || v.organize) {
             self.receive_pastes(i, pastes, false);
             return;
@@ -124,6 +142,51 @@ impl PdfCraftApp {
             let page = self.views.get(i).map_or(0, |v| v.current);
             self.paste_image(page, None);
         }
+    }
+
+    /// Typage: Ctrl+C while preparing a form: the selected fields, for Ctrl+V here or in another document.
+    pub fn copy_fields(&mut self, i: usize) -> bool {
+        let Some((id, keys)) = self.views.get(i).map(|v| (v.id, v.prepare.selected.iter().chain(v.prepare.also.iter()).cloned().collect::<Vec<_>>())) else {
+            return false;
+        };
+        let Some(clip) = self.session.get(id).and_then(|doc| crate::prepare::FieldClip::copy(doc, id, &keys)) else {
+            self.notify(tl!("Select the fields to copy first"));
+            return false;
+        };
+        let n = clip.len().to_string();
+        self.notify(crate::i18n::fmt(tl!("{n} fields copied: paste them with Ctrl+V in this or another PDF, while preparing its form"), &[("n", &n)]));
+        self.field_clipboard = Some(clip);
+        true
+    }
+
+    /// Typage: Ctrl+V while preparing a form: the copied fields onto the current page of tab `i`,
+    /// at the same place on the page, as one undo step, and selected.
+    pub fn paste_fields(&mut self, i: usize) -> bool {
+        let Some((id, page)) = self.views.get(i).map(|v| (v.id, v.current)) else { return false };
+        let Some(doc) = self.session.get(id) else { return false };
+        if !doc.allows_modification() {
+            self.notify_error(tl!("The document's security settings don't allow this change"));
+            return false;
+        }
+        let before = doc.form.len();
+        let Some(clip) = self.field_clipboard.as_mut() else {
+            self.notify(tl!("No fields copied yet: select fields and press Ctrl+C"));
+            return false;
+        };
+        let Some(edit) = clip.paste(doc, id, page) else { return false };
+        let loses = clip.loses_something();
+        if !self.apply_edit(edit) {
+            return false;
+        }
+        if loses {
+            self.notify(tl!("The copies of image and signature fields are empty: add the picture again, and sign again"));
+        }
+        if let (Some(form), Some(view)) = (self.session.get(id).map(|d| d.form.clone()), self.views.get_mut(i)) {
+            let mut added = form.iter().skip(before).flat_map(|f| (0..f.widgets.len()).map(move |w| (f.name.clone(), w)));
+            view.prepare.selected = added.next();
+            view.prepare.also = added.collect();
+        }
+        true
     }
 
     /// ⌘C / ⌘X in Edit a PDF with objects selected together: copy them for ⌘V in any open

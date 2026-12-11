@@ -470,7 +470,7 @@ fn body(ui: &mut egui::Ui, updates: &Updates, t: &Tokens) -> Buttons {
             let notes = release.notes.trim();
             if !notes.is_empty() {
                 ui.add_space(6.0);
-                egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| ui.add(egui::Label::new(notes).wrap()));
+                egui::ScrollArea::vertical().max_height((ui.ctx().content_rect().height() * 0.55).max(180.0)).show(ui, |ui| ui.add(egui::Label::new(notes).wrap()));
             }
             ui.add_space(8.0);
             let (note, main) = if updates.installed {

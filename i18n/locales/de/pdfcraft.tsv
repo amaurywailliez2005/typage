@@ -4165,3 +4165,13 @@ document scrollbar width	Wide	Breit
 	It installs when Typage closes.	Es wird beim Schließen von Typage installiert.
 	Restart now	Jetzt neu starten
 	Check for updates when Typage starts	Beim Start von Typage nach Updates suchen
+	Move fields	Felder verschieben
+	Select the fields to copy first	Wählen Sie zuerst die zu kopierenden Felder aus
+	{n} fields copied: paste them with Ctrl+V in this or another PDF, while preparing its form	{n} Felder kopiert: Mit Strg+V in dieses oder ein anderes PDF einfügen, während dessen Formular vorbereitet wird
+	No fields copied yet: select fields and press Ctrl+C	Noch keine Felder kopiert: Felder auswählen und Strg+C drücken
+	The copies of image and signature fields are empty: add the picture again, and sign again	Die Kopien von Bild- und Unterschriftsfeldern sind leer: Bild erneut einfügen und erneut unterschreiben
+	Next button: one more choice of “{group}” ({n} already)	Nächste Schaltfläche: eine weitere Wahl für „{group}“ (bereits {n})
+	Ticking one button of a group unticks the others	Eine Schaltfläche der Gruppe anzukreuzen hebt die anderen auf
+	New group	Neue Gruppe
+	The next button starts another question	Die nächste Schaltfläche beginnt eine neue Frage
+	Next button: starts a new group; the buttons after it join it	Nächste Schaltfläche: neue Gruppe; die folgenden schließen sich an

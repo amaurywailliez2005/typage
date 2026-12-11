@@ -4749,3 +4749,13 @@ review-suggestion	Replacement text	Texte de remplacement
 	It installs when Typage closes.	Elle s’installera à la fermeture de Typage.
 	Restart now	Redémarrer maintenant
 	Check for updates when Typage starts	Rechercher les mises à jour au démarrage de Typage
+	Move fields	Déplacer les champs
+	Select the fields to copy first	Sélectionnez d'abord les champs à copier
+	{n} fields copied: paste them with Ctrl+V in this or another PDF, while preparing its form	{n} champs copiés : collez-les avec Ctrl+V dans ce PDF ou un autre, en préparant son formulaire
+	No fields copied yet: select fields and press Ctrl+C	Aucun champ copié : sélectionnez des champs et appuyez sur Ctrl+C
+	The copies of image and signature fields are empty: add the picture again, and sign again	Les copies des champs image et signature sont vides : remettez l'image et signez à nouveau
+	Next button: one more choice of “{group}” ({n} already)	Prochain bouton : un choix de plus pour « {group} » (déjà {n})
+	Ticking one button of a group unticks the others	Cocher un bouton du groupe décoche les autres
+	New group	Nouveau groupe
+	The next button starts another question	Le prochain bouton commence une autre question
+	Next button: starts a new group; the buttons after it join it	Prochain bouton : nouveau groupe ; les boutons suivants le rejoignent

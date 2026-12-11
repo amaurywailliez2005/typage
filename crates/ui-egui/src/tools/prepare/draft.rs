@@ -20,22 +20,13 @@ impl crate::PdfCraftApp {
             return;
         }
         self.bulk_field_props = None;
-        let Some(f) = self.session.get(id).and_then(|d| d.form.iter().find(|f| f.name == name).cloned()) else { return };
-        let mut d = FieldDraft::new(&f, widget);
-        d.look = self.session.get(id).and_then(|doc| doc.field_look(name));
-        d.check_style = self.session.get(id).and_then(|doc| doc.field_check_style(name));
-        if let Some(o) = d.original.as_mut() {
-            o.look = d.look;
-            o.check_style = d.check_style;
-        }
+        let Some(mut d) = self.session.get(id).and_then(|doc| FieldDraft::of(doc, name, widget)) else { return };
         let others: Vec<String> =
             self.session.get(id).map(|doc| doc.form.iter().filter(|x| x.name != name).map(|x| x.name.clone()).collect()).unwrap_or_default();
         d.others = others.clone();
-        d.actions = self.session.get(id).map(|doc| doc.field_actions(name)).unwrap_or_default();
         d.chained = self.session.get(id).map(|doc| doc.field_action_chains(name)).unwrap_or_default();
         if let Some(o) = d.original.as_mut() {
             o.others = others;
-            o.actions = d.actions.clone();
         }
         self.field_props = Some(d);
         self.dialog = Some(crate::Dialog::FieldProps);
@@ -229,6 +220,51 @@ impl FieldDraft {
         };
         d.original = Box::new(Some(d.clone()));
         d
+    }
+
+    /// Typage: the draft of widget `widget` of field `name` in `doc`, with its look, mark and
+    /// actions, as Field Properties opens it.
+    pub fn of(doc: &pdfcraft_engine::Document, name: &str, widget: usize) -> Option<Self> {
+        let f = doc.form.iter().find(|f| f.name == name)?;
+        let mut d = FieldDraft::new(f, widget);
+        d.look = doc.field_look(name);
+        d.check_style = doc.field_check_style(name);
+        d.actions = doc.field_actions(name);
+        if let Some(o) = d.original.as_mut() {
+            o.look = d.look;
+            o.check_style = d.check_style;
+            o.actions = d.actions.clone();
+        }
+        Some(d)
+    }
+
+    /// Typage: every property a pasted copy of this field takes from it, for its widget 0. What a
+    /// new field already has (no tooltip, no script, unlocked…) is left out.
+    pub fn copy_props(&self) -> FieldProps {
+        let text = self.kind == FormFieldKind::Text;
+        let choice = matches!(self.kind, FormFieldKind::Text | FormFieldKind::Combo | FormFieldKind::List);
+        FieldProps {
+            tooltip: (!self.tooltip.is_empty()).then(|| self.tooltip.clone()),
+            caption: (self.kind == FormFieldKind::PushButton && !self.caption.is_empty()).then(|| (0, self.caption.clone())),
+            read_only: self.read_only.then_some(true),
+            required: self.required.then_some(true),
+            multiline: (text && self.multiline).then_some(true),
+            max_len: (text && self.limit && self.max_len > 0).then_some(Some(self.max_len)),
+            export_value: (self.kind == FormFieldKind::CheckBox && !self.export_value.is_empty()).then(|| (0, self.export_value.clone())),
+            font_size: Some(self.font_size),
+            rotation: (self.rotation != 0).then_some((0, self.rotation)),
+            look: self.look,
+            check_style: self.check_style,
+            format: (self.format != Format::default()).then(|| self.format.clone()),
+            validate: (self.validate != Validate::default()).then(|| self.validate.clone()),
+            calculate: (self.calculate != Calculate::default()).then(|| self.calculate.clone()),
+            flags: OPTION_FLAGS.iter().filter(|b| self.flags & **b != 0).map(|b| (*b, true)).collect(),
+            quadding: (self.quadding != 0).then_some(self.quadding),
+            locked: self.locked.then_some(true),
+            actions: (!self.actions.is_empty()).then(|| self.actions.clone()),
+            default_value: (choice && !self.default.is_empty()).then(|| Some(self.default.clone())),
+            ..Default::default()
+        }
     }
 
     pub fn title(&self) -> &'static str {

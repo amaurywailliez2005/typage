@@ -1,9 +1,11 @@
-Nouveautés de cette version :
+Nouveautés de cette version (formulaires) :
 
-- Typage existe maintenant aussi pour Mac et Linux.
-- Sur ces deux systèmes, Typage annonce les nouvelles versions et ouvre la page de téléchargement.
-
-Versions Mac et Linux : premiers essais faits (ouverture et affichage d'un PDF) ; dites-nous ce qui ne va pas.
+- Copier-coller des champs : sélectionnez des champs, Ctrl+C, puis Ctrl+V dans ce PDF ou un autre, pendant « Préparer un formulaire ».
+- Boutons radio : l'outil reste actif ; chaque clic ajoute un choix au même groupe (cocher l'un décoche les autres). Le bouton + de la barre d'outils commence un nouveau groupe.
+- L'épingle de la barre d'outils garde aussi les autres outils de champ, pour en poser plusieurs à la suite.
+- L'aimant aligne les boutons radio en colonne avec le même écart, et cale les champs sur les lignes de texte de la page (même hauteur).
+- Les flèches du clavier et la souris déplacent ensemble tous les champs sélectionnés.
+- La fenêtre de mise à jour montre les nouveautés en plus grand.
 
 Pour une première installation, téléchargez ci-dessous le fichier de votre système :
 
