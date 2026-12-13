@@ -20,10 +20,13 @@ use crate::widgets;
 
 mod clip;
 mod draft;
+mod side;
 mod properties;
 mod tabs;
 
 pub use clip::FieldClip;
+pub use side::Side;
+pub(crate) use side::panel as side_panel;
 pub use draft::{ACTION_KINDS, ActionDraft, FieldDraft, FieldTab};
 pub(crate) use draft::{da_font, da_size};
 pub(crate) use properties::body;

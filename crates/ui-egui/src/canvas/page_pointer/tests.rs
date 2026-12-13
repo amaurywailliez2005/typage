@@ -860,7 +860,7 @@ const NOT_PAGE_KEYS: [(&str, &str, &str); 19] = [
     ("tools/field_table_ui.rs", "column_dividers", "the Text field table window's own arrows"),
     ("tools/fill_sign.rs", "signature_pad", "the signature dialog's own ⌘Z"),
     ("tools/forms_ui.rs", "combo_editor", "the combo box's own Enter, while its field has the focus"),
-    ("tools/prepare/properties.rs", "body", "the field properties' own Enter, while one of their fields has the focus"),
+    ("tools/prepare/properties.rs", "fields", "the field properties' own Enter, while one of their fields has the focus (dialog or side panel)"),
     ("tools/redact_ui.rs", "search_body", "the redaction search field's own Enter, while it has the focus"),
     ("tools/sign_ui/dialog.rs", "sign_as", "the signing dialog's own Enter"),
 ];

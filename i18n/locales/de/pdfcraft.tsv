@@ -4175,3 +4175,11 @@ document scrollbar width	Wide	Breit
 	New group	Neue Gruppe
 	The next button starts another question	Die nächste Schaltfläche beginnt eine neue Frage
 	Next button: starts a new group; the buttons after it join it	Nächste Schaltfläche: neue Gruppe; die folgenden schließen sich an
+	Gap between the selected fields, in mm	Abstand zwischen den ausgewählten Feldern, in mm
+	Space out in a column	In einer Spalte verteilen
+	Space out in a row	In einer Zeile verteilen
+	From top to bottom, the same gap between each field; the first field stays	Von oben nach unten, gleicher Abstand zwischen den Feldern; das erste Feld bleibt
+	From left to right, the same gap between each field; the first field stays	Von links nach rechts, gleicher Abstand zwischen den Feldern; das erste Feld bleibt
+	Field “{name}”	Feld „{name}“
+	These fields can't be edited together; select fields of the same kind.	Diese Felder lassen sich nicht zusammen bearbeiten; wählen Sie Felder derselben Art aus.
+	The first field selected stays in place.	Das zuerst ausgewählte Feld bleibt an seinem Platz.

@@ -2175,42 +2175,14 @@ fn finish_redactions_and_fields(app: &mut PdfCraftApp, req: &mut Pending) {
     }
     if req.field_props_now
         && let Some(d) = app.field_props.take()
-        && let Some(props) = d.props()
+        && d.props().is_some()
+        && !app.apply_field_draft(&d)
+        && app.active_ids().is_some()
     {
-        let form = |app: &PdfCraftApp| app.active_ids().and_then(|(_, id)| app.session.get(id)).map(|doc| doc.form.clone());
-        // A rename also renames the field in the formulas that read it.
-        let before = props.name.as_ref().and_then(|_| form(app));
-        // The widget being edited, by object: a radio button that joins a group by its new name
-        // is appended after the group's own buttons, so its index changes.
-        let widget = before.as_ref().and_then(|all| all.iter().find(|f| f.name == d.field)?.widgets.get(d.widget).map(|w| w.obj));
-        let applied = app.apply_edit(Edit::SetFieldProps { name: d.field.clone(), props: Box::new(props) });
-        if !applied && app.active_ids().is_some() {
-            // A refused edit (its reason is in the notice) leaves the dialog open with what was
-            // typed into it, as the several-fields dialog does, so nothing is lost meanwhile.
-            app.field_props = Some(d);
-            req.close = false;
-        } else if applied && let Some(i) = app.active {
-            // Keep the (possibly renamed) field selected.
-            // A dotted name is the full name; a plain one renames the field within its parent.
-            let typed = d.name.trim();
-            let prefix = d.field.rsplit_once('.').filter(|_| !typed.contains('.')).map(|(p, _)| format!("{p}.")).unwrap_or_default();
-            let name = format!("{prefix}{typed}");
-            let after = form(app);
-            let index =
-                widget.and_then(|obj| after.as_ref()?.iter().find(|f| f.name == name)?.widgets.iter().position(|w| w.obj == obj)).unwrap_or(d.widget);
-            if let (Some(before), Some(after)) = (before, after) {
-                let n = pdfcraft_engine::form_calculations_changed(&before, &after).iter().filter(|f| **f != name).count();
-                if n > 0 {
-                    app.notify(crate::i18n::trn(
-                        crate::i18n::current(),
-                        n as u64,
-                        "{n} calculation now uses the new name.",
-                        "{n} calculations now use the new name.",
-                    ));
-                }
-            }
-            app.views[i].prepare.selected = Some((name, index));
-        }
+        // A refused edit (its reason is in the notice) leaves the dialog open with what was
+        // typed into it, as the several-fields dialog does, so nothing is lost meanwhile.
+        app.field_props = Some(d);
+        req.close = false;
     }
 }
 

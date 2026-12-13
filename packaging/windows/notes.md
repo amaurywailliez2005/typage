@@ -1,11 +1,9 @@
 Nouveautés de cette version (formulaires) :
 
-- Copier-coller des champs : sélectionnez des champs, Ctrl+C, puis Ctrl+V dans ce PDF ou un autre, pendant « Préparer un formulaire ».
-- Boutons radio : l'outil reste actif ; chaque clic ajoute un choix au même groupe (cocher l'un décoche les autres). Le bouton + de la barre d'outils commence un nouveau groupe.
-- L'épingle de la barre d'outils garde aussi les autres outils de champ, pour en poser plusieurs à la suite.
-- L'aimant aligne les boutons radio en colonne avec le même écart, et cale les champs sur les lignes de texte de la page (même hauteur).
-- Les flèches du clavier et la souris déplacent ensemble tous les champs sélectionnés.
-- La fenêtre de mise à jour montre les nouveautés en plus grand.
+- Cliquez sur un champ : tous ses réglages s'affichent dans le panneau de gauche et s'appliquent tout de suite, sans ouvrir la fenêtre des propriétés.
+- Plusieurs champs sélectionnés : le panneau montre leurs réglages communs, et des boutons pour les aligner, leur donner la même taille et le même écart.
+- Même écart entre les champs : choisissez la distance en mm, puis espacez-les en colonne ou en ligne (aussi dans la barre d'outils flottante).
+- L'icône de Typage dans la barre des tâches se met à jour après l'installation.
 
 Pour une première installation, téléchargez ci-dessous le fichier de votre système :
 

@@ -506,6 +506,7 @@ fn active_tool_controls(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens, ve
         // After the text's own controls, so they keep their place in a bar that scrolls.
         fill_text_border_controls(ui, app, selected_fill_text(app), vertical);
     }
+    field_gap_controls(ui, app, t, vertical);
     // Typage: a field tool stays selected with the pin, to place several fields one after another.
     if let QuickTool::Field(_) = app.quick_tool {
         controls_divider(ui, t, vertical);
@@ -1235,5 +1236,43 @@ fn radio_group_controls(ui: &mut egui::Ui, app: &mut PdfCraftApp, vertical: bool
             ui.label(tl!("Next button: starts a new group; the buttons after it join it"));
         }
         None => {}
+    }
+}
+
+/// Typage: preparing a form with several fields selected, the gap between them (mm) and the
+/// buttons that space them out by it, top to bottom or left to right (the first one stays).
+fn field_gap_controls(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens, vertical: bool) {
+    if !app.is_preparing() {
+        return;
+    }
+    let Some((i, id)) = app.active_ids() else { return };
+    let keys: Vec<(String, usize)> = {
+        let prep = &app.views[i].prepare;
+        prep.selected.iter().chain(prep.also.iter()).cloned().collect()
+    };
+    if keys.len() < 2 {
+        return;
+    }
+    let Some(form) = app.session.get(id).map(|d| d.form.clone()) else { return };
+    controls_divider(ui, t, vertical);
+    let gap_id = egui::Id::unique("typage-hotbar-field-gap");
+    let mut gap = ui.data(|d| d.get_temp::<f64>(gap_id)).unwrap_or(5.0);
+    let help = tl!("Gap between the selected fields, in mm");
+    if !vertical {
+        ui.label(tl!("Gap"));
+    }
+    ui.add(egui::DragValue::new(&mut gap).range(0.0..=500.0).speed(0.5).max_decimals(1).suffix(" mm")).on_hover_text(help);
+    ui.data_mut(|d| d.insert_temp(gap_id, gap));
+    let column = icons::button(ui, "arrow-up-down", 32.0, false, tl!("Space out in a column")).on_hover_text(tl!("From top to bottom, the same gap between each field; the first field stays"));
+    let row = icons::button(ui, "arrow-left-right", 32.0, false, tl!("Space out in a row")).on_hover_text(tl!("From left to right, the same gap between each field; the first field stays"));
+    let edit = if column.clicked() {
+        crate::prepare::space_out(&form, &keys, gap, true)
+    } else if row.clicked() {
+        crate::prepare::space_out(&form, &keys, gap, false)
+    } else {
+        None
+    };
+    if edit.is_some() {
+        app.views[i].pending_edit = edit;
     }
 }

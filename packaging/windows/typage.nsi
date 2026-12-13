@@ -161,6 +161,10 @@ Section "Typage"
   WriteRegDWORD HKCU "${DESINSTALL}" "NoModify" 1
   WriteRegDWORD HKCU "${DESINSTALL}" "NoRepair" 1
   ${RefreshShellIcons}
+  ; Windows garde l’ancienne image du programme dans son cache d’icônes après un remplacement
+  ; (une page blanche dans la barre des tâches) : le cache est relu.
+  nsExec::Exec '"$SYSDIR\ie4uinit.exe" -show'
+  Pop $0
 
   StrCmp $Relancer 1 0 +2
     Exec '"$INSTDIR\Typage.exe"'

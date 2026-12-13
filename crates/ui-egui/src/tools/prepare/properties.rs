@@ -36,9 +36,29 @@ pub(crate) fn body(ui: &mut egui::Ui, d: &mut FieldDraft, t: &crate::theme::Toke
     ui.set_width(600.0);
     ui.label(egui::RichText::new(tl!(d.title())).font(theme::semibold(18.0)));
     ui.add_space(6.0);
+    let enter = fields(ui, d, t, 340.0);
+    ui.add_space(6.0);
+    let (mut apply, mut cancel) = (enter, false);
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        if widgets::pill_button(ui, tl!("OK"), true).clicked() {
+            apply = true;
+        }
+        if widgets::pill_button(ui, tl!("Cancel"), false).clicked() {
+            cancel = true;
+        }
+    });
+    (apply, cancel)
+}
+
+/// Typage: the tabs of Field Properties and what they edit, `w` wide for a text box, in the
+/// dialog or in the Prepare a form panel; true when Enter was pressed in the name.
+pub(crate) fn fields(ui: &mut egui::Ui, d: &mut FieldDraft, t: &crate::theme::Tokens, w: f32) -> bool {
+    use crate::widgets;
     ui.horizontal_wrapped(|ui| {
         for (tab, label) in d.tabs() {
-            if widgets::mode_tab(ui, tl!(label), d.tab == tab).clicked() {
+            // Typage: in the narrow panel, small tabs that fit on one or two lines.
+            let clicked = if w < 300.0 { ui.selectable_label(d.tab == tab, tl!(label)).clicked() } else { widgets::mode_tab(ui, tl!(label), d.tab == tab).clicked() };
+            if clicked {
                 d.tab = tab;
             }
         }
@@ -59,11 +79,11 @@ pub(crate) fn body(ui: &mut egui::Ui, d: &mut FieldDraft, t: &crate::theme::Toke
             FieldTab::General => {
                 egui::Grid::new("field-general").num_columns(2).spacing([12.0, 10.0]).show(ui, |ui| {
                     let l = ui.label(tl!("Name:"));
-                    let r = ui.add(crate::widgets::line(&mut d.name).desired_width(340.0)).labelled_by(l.id);
+                    let r = ui.add(crate::widgets::line(&mut d.name).desired_width(w)).labelled_by(l.id);
                     enter |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     ui.end_row();
                     let l = ui.label(tl!("Tooltip:"));
-                    ui.add(crate::widgets::line(&mut d.tooltip).desired_width(340.0)).labelled_by(l.id);
+                    ui.add(crate::widgets::line(&mut d.tooltip).desired_width(w)).labelled_by(l.id);
                     ui.end_row();
                 });
                 ui.add_space(12.0);
@@ -74,8 +94,11 @@ pub(crate) fn body(ui: &mut egui::Ui, d: &mut FieldDraft, t: &crate::theme::Toke
             FieldTab::Appearance => {
                 egui::Grid::new("field-appearance").num_columns(2).spacing([12.0, 10.0]).show(ui, |ui| {
                     ui.label(tl!("Font Size:"));
+                    if w < 300.0 {
+                        ui.end_row();
+                    }
                     let mut auto = d.font_size == 0.0;
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         if ui.add(widgets::checkbox(&mut auto, tl!("Auto"))).changed() {
                             d.font_size = if auto { 0.0 } else { 12.0 };
                         }
@@ -87,6 +110,9 @@ pub(crate) fn body(ui: &mut egui::Ui, d: &mut FieldDraft, t: &crate::theme::Toke
                     ui.end_row();
                     if let Some(l) = d.look.as_mut() {
                         ui.label(tl!("Font:"));
+                        if w < 300.0 {
+                        ui.end_row();
+                    }
                         craft_ui::ComboBox::from_id_salt("field-font").selected_text(l.font.label()).show_ui(ui, |ui| {
                             for f in FieldFont::ALL {
                                 ui.selectable_value(&mut l.font, f, f.label());
@@ -94,6 +120,9 @@ pub(crate) fn body(ui: &mut egui::Ui, d: &mut FieldDraft, t: &crate::theme::Toke
                         });
                         ui.end_row();
                         ui.label(tl!("Text Color:"));
+                        if w < 300.0 {
+                        ui.end_row();
+                    }
                         if let Some(c) = crate::comments::swatch_grid(ui, Some(l.text)) {
                             l.text = c;
                         }
@@ -107,8 +136,13 @@ pub(crate) fn body(ui: &mut egui::Ui, d: &mut FieldDraft, t: &crate::theme::Toke
                             [(tl!("Border Color:"), &mut l.border), (tl!("Fill Color:"), &mut l.fill)].into_iter().enumerate()
                         {
                             ui.label(label);
+                            if w < 300.0 {
+                        ui.end_row();
+                    }
                             ui.push_id(("field-color", index), |ui| {
-                                ui.horizontal(|ui| {
+                                // Typage: the swatches under the box in the narrow panel.
+                                let layout = if w < 300.0 { egui::Layout::top_down(egui::Align::Min) } else { egui::Layout::left_to_right(egui::Align::Center) };
+                                ui.with_layout(layout, |ui| {
                                     let mut none = slot.is_none();
                                     if ui.add(widgets::checkbox(&mut none, tl!("No color"))).changed() {
                                         *slot = if none { None } else { Some([0.0; 3]) };
@@ -121,6 +155,9 @@ pub(crate) fn body(ui: &mut egui::Ui, d: &mut FieldDraft, t: &crate::theme::Toke
                             ui.end_row();
                         }
                         ui.label(tl!("Line Thickness:"));
+                        if w < 300.0 {
+                        ui.end_row();
+                    }
                         let thick = |w: f64| {
                             if w <= 1.0 {
                                 tl!("Thin")
@@ -137,6 +174,9 @@ pub(crate) fn body(ui: &mut egui::Ui, d: &mut FieldDraft, t: &crate::theme::Toke
                         });
                         ui.end_row();
                         ui.label(tl!("Line Style:"));
+                        if w < 300.0 {
+                        ui.end_row();
+                    }
                         craft_ui::ComboBox::from_id_salt("field-style").selected_text(tl!(l.style.label())).show_ui(ui, |ui| {
                             for s in BorderStyle::ALL {
                                 ui.selectable_value(&mut l.style, s, tl!(s.label()));
@@ -147,17 +187,19 @@ pub(crate) fn body(ui: &mut egui::Ui, d: &mut FieldDraft, t: &crate::theme::Toke
                 }
             }
             FieldTab::Position => {
-                egui::Grid::new("field-position").num_columns(4).spacing([12.0, 10.0]).show(ui, |ui| {
+                // Typage: one value per row in the narrow panel.
+                let narrow = w < 300.0;
+                egui::Grid::new("field-position").num_columns(if narrow { 2 } else { 4 }).spacing([12.0, 10.0]).show(ui, |ui| {
                     for (i, label) in [tl!("Left:"), tl!("Bottom:"), tl!("Width:"), tl!("Height:")].into_iter().enumerate() {
                         ui.label(label);
                         let range = if i < 2 { -14_400.0..=14_400.0 } else { 4.0..=14_400.0 };
-                        ui.add(egui::DragValue::new(&mut d.position[i]).range(range).speed(0.5).suffix(" pt"));
-                        if i % 2 == 1 {
+                        ui.add(egui::DragValue::new(&mut d.position[i]).range(range).clamp_existing_to_range(false).speed(0.5).suffix(" pt"));
+                        if narrow || i % 2 == 1 {
                             ui.end_row();
                         }
                     }
                 });
-                ui.label(egui::RichText::new(tl!("Points from the page's bottom-left corner.")).small().color(t.text_faint));
+                ui.add(egui::Label::new(egui::RichText::new(tl!("Points from the page's bottom-left corner.")).small().color(t.text_faint)).wrap());
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     let l = ui.label(tl!("Rotation:"));
@@ -181,7 +223,7 @@ pub(crate) fn body(ui: &mut egui::Ui, d: &mut FieldDraft, t: &crate::theme::Toke
                 FormFieldKind::PushButton => {
                     ui.horizontal(|ui| {
                         let l = ui.label(tl!("Label"));
-                        ui.add(crate::widgets::line(&mut d.caption).desired_width(340.0)).labelled_by(l.id);
+                        ui.add(crate::widgets::line(&mut d.caption).desired_width(w)).labelled_by(l.id);
                     });
                 }
                 FormFieldKind::Text => {
@@ -190,7 +232,7 @@ pub(crate) fn body(ui: &mut egui::Ui, d: &mut FieldDraft, t: &crate::theme::Toke
                         alignment(ui, &mut d.quadding);
                         ui.end_row();
                         let l = ui.label(tl!("Default Value:"));
-                        ui.add(crate::widgets::line(&mut d.default).desired_width(260.0)).labelled_by(l.id);
+                        ui.add(crate::widgets::line(&mut d.default).desired_width((w - 80.0).max(100.0))).labelled_by(l.id);
                         ui.end_row();
                     });
                     ui.add_space(6.0);
@@ -215,7 +257,7 @@ pub(crate) fn body(ui: &mut egui::Ui, d: &mut FieldDraft, t: &crate::theme::Toke
                                 d.max_len = 10;
                             }
                         }
-                        ui.add_enabled(d.flags & ff::COMB != 0, egui::DragValue::new(&mut d.max_len).range(1..=500));
+                        ui.add_enabled(d.flags & ff::COMB != 0, egui::DragValue::new(&mut d.max_len).range(1..=500).clamp_existing_to_range(false));
                         ui.label(tl!("characters"));
                     });
                 }
@@ -255,7 +297,7 @@ pub(crate) fn body(ui: &mut egui::Ui, d: &mut FieldDraft, t: &crate::theme::Toke
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
                         let l = ui.label(tl!("Item:"));
-                        let r = ui.add(crate::widgets::line(&mut d.new_option).desired_width(240.0)).labelled_by(l.id);
+                        let r = ui.add(crate::widgets::line(&mut d.new_option).desired_width((w - 100.0).max(100.0))).labelled_by(l.id);
                         let typed = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                         if (widgets::pill_button(ui, tl!("Add"), false).clicked() || typed) && !d.new_option.trim().is_empty() {
                             d.options.push(d.new_option.trim().to_string());
@@ -316,15 +358,5 @@ pub(crate) fn body(ui: &mut egui::Ui, d: &mut FieldDraft, t: &crate::theme::Toke
     });
     ui.add_space(8.0);
     ui.add(widgets::checkbox(&mut d.locked, tl!("Locked")));
-    ui.add_space(6.0);
-    let (mut apply, mut cancel) = (enter, false);
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        if widgets::pill_button(ui, tl!("OK"), true).clicked() {
-            apply = true;
-        }
-        if widgets::pill_button(ui, tl!("Cancel"), false).clicked() {
-            cancel = true;
-        }
-    });
-    (apply, cancel)
+    enter
 }

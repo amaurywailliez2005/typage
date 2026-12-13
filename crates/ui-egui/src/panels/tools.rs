@@ -246,6 +246,18 @@ fn tool_detail(app: &mut PdfCraftApp, ui: &mut egui::Ui, t: &Tokens, g: &'static
             }
         });
         ui.add_space(6.0);
+        // Typage: the selected fields' settings, above the tools, in their own scroll area.
+        let has_selection = app.active.and_then(|i| app.views.get(i)).is_some_and(|v| v.prepare.selected.is_some());
+        if has_selection && !app.form_preview {
+            // The panel keeps its width: what doesn't fit wraps or is cut, never widens it.
+            let width = ui.available_width();
+            egui::ScrollArea::vertical().id_salt("typage-field-side").max_height((ui.available_height() * 0.7).max(200.0)).max_width(width).auto_shrink([false, true]).show(ui, |ui| {
+                ui.set_max_width(width);
+                crate::prepare::side_panel(app, ui, t);
+            });
+        } else {
+            app.field_side = None;
+        }
     }
     let mut run = None;
     // Redact a PDF has Acrobat's footer: Clear all / Redact all.

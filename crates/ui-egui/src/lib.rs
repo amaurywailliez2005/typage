@@ -737,6 +737,8 @@ pub struct PdfCraftApp {
     pub comment_clipboard: Option<CommentClip>,
     /// Typage: form fields copied while preparing a form, to paste into this or another document.
     pub field_clipboard: Option<prepare::FieldClip>,
+    /// Typage: the selected fields' settings shown in the Prepare a form panel.
+    pub field_side: Option<prepare::Side>,
     /// Objects copied together in Edit a PDF, to paste into this or another document (#5989).
     pub object_clipboard: Option<pdfcraft_engine::ObjectClipboard>,
     /// What copying them put on the system clipboard (see [`app::ObjectClipMark`]).

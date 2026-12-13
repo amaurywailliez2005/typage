@@ -246,7 +246,10 @@ fn bool_row(ui: &mut egui::Ui, label: &str, c: &mut Change<bool>) {
 }
 
 fn color(ui: &mut egui::Ui, value: &mut Option<[f64; 3]>) {
-    ui.horizontal(|ui| {
+    // Typage: the swatches under the box when the room is narrow (the Prepare a form panel).
+    let narrow = ui.available_width() < 420.0;
+    let layout = if narrow { egui::Layout::top_down(egui::Align::Min) } else { egui::Layout::left_to_right(egui::Align::Center) };
+    ui.with_layout(layout, |ui| {
         let mut none = value.is_none();
         if ui.add(widgets::checkbox(&mut none, tl!("No color"))).changed() {
             *value = if none { None } else { Some([0.0; 3]) };
@@ -376,4 +379,102 @@ pub(crate) fn body(ui: &mut egui::Ui, d: &mut Draft, t: &theme::Tokens) -> (bool
         cancel = widgets::pill_button(ui, tl!("Cancel"), false).clicked();
     });
     (apply, cancel)
+}
+
+/// Typage: the shared properties in the Prepare a form panel, one under the other: a value
+/// changed there applies to every selected field; "Mixed" marks one the fields don't share.
+pub(crate) fn side_body(ui: &mut egui::Ui, d: &mut Draft, t: &theme::Tokens) {
+    fn side<T: Clone + PartialEq>(ui: &mut egui::Ui, t: &theme::Tokens, label: &str, c: &mut Change<T>, edit: impl FnOnce(&mut egui::Ui, &mut T)) {
+        ui.horizontal(|ui| {
+            ui.label(tl!(label));
+            if c.mixed && !c.apply {
+                ui.label(egui::RichText::new(tl!("Mixed")).small().color(t.text_muted));
+            }
+        });
+        let before = c.value.clone();
+        ui.push_id(label, |ui| edit(ui, &mut c.value));
+        if c.value != before {
+            c.apply = true;
+        }
+        ui.add_space(4.0);
+    }
+    fn tick(ui: &mut egui::Ui, t: &theme::Tokens, label: &str, c: &mut Change<bool>) {
+        ui.horizontal(|ui| {
+            if ui.add(widgets::checkbox(&mut c.value, tl!(label))).changed() {
+                c.apply = true;
+            }
+            if c.mixed && !c.apply {
+                ui.label(egui::RichText::new(tl!("Mixed")).small().color(t.text_muted));
+            }
+        });
+    }
+    tick(ui, t, "Read Only", &mut d.read_only);
+    tick(ui, t, "Required", &mut d.required);
+    tick(ui, t, "Locked", &mut d.locked);
+    if d.text_fields {
+        tick(ui, t, "Multi-line", &mut d.multiline);
+    }
+    for (_, label, _, change) in &mut d.flags {
+        tick(ui, t, label, change);
+    }
+    ui.add_space(6.0);
+    if d.text_appearance {
+        side(ui, t, "Font Size:", &mut d.font_size, |ui, v| {
+            ui.add(egui::DragValue::new(v).range(0.0..=100.0).speed(0.25).suffix(" pt"));
+        });
+        let font_label = if d.font.apply { d.font.value.label().to_string() } else { d.font_label.clone() };
+        side(ui, t, "Font:", &mut d.font, |ui, v| {
+            craft_ui::ComboBox::from_id_salt("side-font").selected_text(tl!(&font_label)).show_ui(ui, |ui| {
+                for font in FieldFont::ALL {
+                    ui.selectable_value(v, font, font.label());
+                }
+            });
+        });
+        side(ui, t, "Text Color:", &mut d.text, |ui, v| {
+            if let Some(c) = crate::comments::swatch_grid(ui, Some(*v)) {
+                *v = c;
+            }
+        });
+    }
+    if d.text_fields || d.choice_fields {
+        side(ui, t, "Alignment:", &mut d.align, |ui, v| {
+            let label = match *v {
+                1 => "Center",
+                2 => "Right",
+                _ => "Left",
+            };
+            craft_ui::ComboBox::from_id_salt("side-align").selected_text(tl!(label)).show_ui(ui, |ui| {
+                for (value, label) in [(0, "Left"), (1, "Center"), (2, "Right")] {
+                    ui.selectable_value(v, value, tl!(label));
+                }
+            });
+        });
+    }
+    if d.check_fields {
+        side(ui, t, "Button Style:", &mut d.check_style, |ui, v| {
+            craft_ui::ComboBox::from_id_salt("side-check-style").selected_text(tl!(v.label())).show_ui(ui, |ui| {
+                for style in CheckStyle::ALL {
+                    ui.selectable_value(v, style, tl!(style.label()));
+                }
+            });
+        });
+    }
+    side(ui, t, "Border Color:", &mut d.border, color);
+    side(ui, t, "Fill Color:", &mut d.fill, color);
+    side(ui, t, "Line Thickness:", &mut d.width, |ui, v| {
+        ui.add(egui::DragValue::new(v).range(0.0..=12.0).speed(0.25).suffix(" pt"));
+    });
+    side(ui, t, "Line Style:", &mut d.style, |ui, v| {
+        craft_ui::ComboBox::from_id_salt("side-style").selected_text(tl!(v.label())).show_ui(ui, |ui| {
+            for style in BorderStyle::ALL {
+                ui.selectable_value(v, style, tl!(style.label()));
+            }
+        });
+    });
+    side(ui, t, "Tooltip:", &mut d.tooltip, |ui, v| {
+        ui.add(egui::TextEdit::singleline(v).desired_width((ui.available_width() - 24.0).clamp(80.0, 260.0))).accessible_name(tl!("Tooltip"));
+    });
+    if let Some(error) = &d.error {
+        ui.label(egui::RichText::new(tl!(error)).color(t.text));
+    }
 }

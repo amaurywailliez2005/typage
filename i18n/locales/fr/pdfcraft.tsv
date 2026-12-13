@@ -4759,3 +4759,11 @@ review-suggestion	Replacement text	Texte de remplacement
 	New group	Nouveau groupe
 	The next button starts another question	Le prochain bouton commence une autre question
 	Next button: starts a new group; the buttons after it join it	Prochain bouton : nouveau groupe ; les boutons suivants le rejoignent
+	Gap between the selected fields, in mm	Écart entre les champs sélectionnés, en mm
+	Space out in a column	Espacer en colonne
+	Space out in a row	Espacer en ligne
+	From top to bottom, the same gap between each field; the first field stays	De haut en bas, le même écart entre chaque champ ; le premier champ reste en place
+	From left to right, the same gap between each field; the first field stays	De gauche à droite, le même écart entre chaque champ ; le premier champ reste en place
+	Field “{name}”	Champ « {name} »
+	These fields can't be edited together; select fields of the same kind.	Ces champs ne se modifient pas ensemble ; sélectionnez des champs du même type.
+	The first field selected stays in place.	Le premier champ sélectionné reste en place.
