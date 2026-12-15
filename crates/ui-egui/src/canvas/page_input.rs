@@ -191,6 +191,7 @@ pub(super) fn page_tool_input(ui: &mut egui::Ui, view: &mut DocView, frame: &mut
     let over_mark = matches!(tool, QuickTool::Fill(_))
         && (matches!(press, PagePress::Mine(_)) || comments::moving_on(view, i) || !ptr.any_down && hovered.is_some());
     tool_input(ui, view, frame, slot, &pcx, press, over_mark);
+    let on_typst = crate::typst_ui::drag_live(cx, press, view);
     let on_field = if preparing && !placing {
         let o = crate::prepare::page_input(cx, form, field_tool, prepare_allowed, press, view);
         frame.out.field_props |= o.properties;
@@ -263,7 +264,7 @@ pub(super) fn page_tool_input(ui: &mut egui::Ui, view: &mut DocView, frame: &mut
     // Comments, every frame: their own presses, a commenting tool's, and a click elsewhere that
     // leaves them unselected. A press nobody holds that another tool took this frame (Prepare's
     // selection rectangle, added content) is not also a commenting tool's, as before.
-    let taken = on_objects || on_edit_text || on_link || on_content || boxing || on_field;
+    let taken = on_typst || on_objects || on_edit_text || on_link || on_content || boxing || on_field;
     let on_comment = comments::page_input(ui, resp, &pcx, press, taken, view);
     let consumed = taken || on_comment;
     let hover = pointer.and_then(|p| claim_under(&hits, view, p, frame.env.unobstructed));
@@ -657,7 +658,9 @@ impl PageHits<'_> {
         let text_link = (text_links && link.is_none()).then(|| text_link_hit(view, info, xf, page, p)).flatten();
         let on_link = link.is_some() || text_link.is_some();
         let comment = if context { comments::context_hit(pcx, p) } else { comments::hit(pcx, view, p, on_link) };
-        [link, text_link, comment, pictures, paragraphs, added, objects, grips, corner, fields].into_iter().flatten().collect()
+        // Typage: the Typst editor's drawing lies over the page. A right-click goes to what is under it.
+        let typst = (!context).then(|| crate::typst_ui::live_hit(view, xf, info, page, tool, p)).flatten();
+        [link, text_link, comment, pictures, paragraphs, added, objects, grips, corner, fields, typst].into_iter().flatten().collect()
     }
 }
 
@@ -1109,7 +1112,7 @@ pub(super) fn page_overlays(ui: &mut egui::Ui, view: &mut DocView, frame: &mut P
         if let Some(a) = edited.and_then(|k| info.annotations.iter().find(|a| a.page == i && a.index == k)) {
             painter.rect_filled(xf.user_rect(info, i, a.rect), CornerRadius::ZERO, Color32::from_white_alpha(240));
         }
-        let r = xf.user_rect(info, i, rect);
+        let r = xf.user_rect(info, i, rect).translate(view.comments.typst_drag.map_or(egui::Vec2::ZERO, |d| d.offset(&xf)));
         painter.image(texture, r, Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0)), Color32::WHITE);
         painter.extend(egui::Shape::dashed_line(&[r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()], Stroke::new(1.0, Color32::from_rgb(0x1B, 0x63, 0xE0)), 4.0, 3.0));
     }

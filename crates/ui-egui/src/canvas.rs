@@ -1042,6 +1042,7 @@ impl DocView {
         self.selection_drag = false;
         self.selection_drag_ended = false;
         self.router.cancel();
+        self.comments.typst_drag = None;
         self.auto_scroll.cancel();
         self.prepare.cancel_pointer_gesture();
         self.cancel_edit_text_gestures();

@@ -214,6 +214,8 @@ pub struct CommentView {
     /// Typage: the Typst editor's drawing, shown live on the page where the annotation goes:
     /// its page, its rectangle (user space), the drawing, and the annotation it replaces.
     pub typst_live: Option<(usize, [f32; 4], egui::TextureId, Option<usize>)>,
+    /// Typage: that drawing being dragged to another place on its page.
+    pub typst_drag: Option<crate::typst_ui::LiveDrag>,
     /// Typage: Edit Typst code (false) or Export as SVG (true) was asked for: (page, index, svg).
     pub typst_request: Option<(usize, usize, bool)>,
     /// A file attachment comment's file was asked for: (page, index, open it in a new tab

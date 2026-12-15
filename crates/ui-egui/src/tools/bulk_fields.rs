@@ -247,7 +247,7 @@ fn bool_row(ui: &mut egui::Ui, label: &str, c: &mut Change<bool>) {
 
 fn color(ui: &mut egui::Ui, value: &mut Option<[f64; 3]>) {
     // Typage: the swatches under the box when the room is narrow (the Prepare a form panel).
-    let narrow = ui.available_width() < 420.0;
+    let narrow = ui.available_width() < 600.0;
     let layout = if narrow { egui::Layout::top_down(egui::Align::Min) } else { egui::Layout::left_to_right(egui::Align::Center) };
     ui.with_layout(layout, |ui| {
         let mut none = value.is_none();

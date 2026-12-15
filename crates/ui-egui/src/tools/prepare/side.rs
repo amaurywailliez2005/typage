@@ -117,7 +117,7 @@ pub(crate) fn panel(app: &mut PdfCraftApp, ui: &mut egui::Ui, t: &theme::Tokens)
             ui.label(egui::RichText::new(crate::i18n::fmt(tl!("Field “{name}”"), &[("name", &draft.field)])).font(theme::semibold(15.0)));
             ui.label(egui::RichText::new(tl!(draft.title())).small().color(t.text_muted));
             ui.add_space(4.0);
-            ui.push_id("typage-field-side", |ui| super::properties::fields(ui, draft, t, (width - 70.0).max(120.0)));
+            ui.push_id("typage-field-side", |ui| super::properties::fields(ui, draft, t, (width - 70.0).clamp(120.0, 290.0)));
             if keys.len() > 1 {
                 arrange(app, ui, t, &form, &keys);
             }

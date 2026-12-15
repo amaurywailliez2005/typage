@@ -461,6 +461,76 @@ pub(crate) fn place(cx: PageToolContext<'_>, free: bool, view: &mut DocView) -> 
     true
 }
 
+/// The editor's drawing being dragged on its page.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LiveDrag {
+    page: usize,
+    /// How far it was moved, in page view points: the zoom can change under the drag.
+    by: [f32; 2],
+    /// The button is up: the app moves the annotation there.
+    done: bool,
+}
+
+impl LiveDrag {
+    /// How far it was moved, on screen.
+    pub(crate) fn offset(self, xf: &crate::canvas::PageXform) -> egui::Vec2 {
+        xf.norm_to_screen(self.by[0] / xf.pw, self.by[1] / xf.ph) - xf.norm_to_screen(0.0, 0.0)
+    }
+}
+
+/// Where the editor's drawing lies on `page`, on screen.
+fn live_rect(view: &DocView, xf: &crate::canvas::PageXform, info: &pdfcraft_render::DocInfo, page: usize) -> Option<egui::Rect> {
+    view.comments.typst_live.filter(|(p, ..)| *p == page).map(|(_, rect, ..)| xf.user_rect(info, page, rect))
+}
+
+/// The editor's drawing under `p`: a drag from there moves it. The hand, the zoom and the
+/// snapshot keep their own drags.
+pub(crate) fn live_hit(
+    view: &DocView,
+    xf: &crate::canvas::PageXform,
+    info: &pdfcraft_render::DocInfo,
+    page: usize,
+    tool: crate::QuickTool,
+    p: egui::Pos2,
+) -> Option<crate::page_router::Hit> {
+    use crate::QuickTool;
+    if matches!(tool, QuickTool::Hand | QuickTool::MarqueeZoom | QuickTool::Snapshot) {
+        return None;
+    }
+    live_rect(view, xf, info, page)?
+        .contains(p)
+        .then(|| crate::page_router::Hit::new(crate::page_router::Owner::TypstLive, Layer::Placed, egui::CursorIcon::Grab))
+}
+
+/// The distance `by` (on screen), cut so that `r` moved by it stays on the page.
+fn kept_on_page(by: egui::Vec2, r: egui::Rect, page: egui::Rect) -> egui::Vec2 {
+    by.clamp((page.min - r.min).min(egui::Vec2::ZERO), (page.max - r.max).max(egui::Vec2::ZERO))
+}
+
+/// A drag of the editor's drawing on one page. `true` while the press is its own.
+pub(crate) fn drag_live(cx: PageToolContext<'_>, press: crate::page_router::PagePress, view: &mut DocView) -> bool {
+    let PageToolContext { resp, xf, ptr, page, info, .. } = cx;
+    if press != crate::page_router::PagePress::Mine(crate::page_router::Owner::TypstLive) {
+        // Escape let the press go: the drawing goes back to its place.
+        view.comments.typst_drag.take_if(|d| d.page == page && !d.done);
+        return false;
+    }
+    let Some(r) = live_rect(view, xf, info, page) else { return true };
+    view.cursor.claim(Layer::Drag, egui::CursorIcon::Grabbing);
+    let dragged = resp.dragged_by(egui::PointerButton::Primary) || resp.drag_stopped_by(egui::PointerButton::Primary);
+    if let (true, Some(from), Some(to)) = (dragged, ptr.origin, ptr.released.or(ptr.pos)) {
+        let moved = xf.norm_to_screen(0.0, 0.0) + kept_on_page(to - from, r, xf.rect);
+        let (x, y) = xf.screen_to_view(moved);
+        view.comments.typst_drag = Some(LiveDrag { page, by: [x, y], done: false });
+    }
+    if ptr.released.is_some() {
+        // A click moves nothing, and gives the keyboard back to the code.
+        let by = view.comments.typst_drag.filter(|d| d.page == page).map_or([0.0; 2], |d| d.by);
+        view.comments.typst_drag = Some(LiveDrag { page, by, done: true });
+    }
+    true
+}
+
 /// A section's title in capitals, as the panels' own section titles, that a field can be
 /// labelled by.
 fn section_label(ui: &mut egui::Ui, t: &Tokens, text: &str) -> egui::Response {
@@ -1019,6 +1089,10 @@ impl PdfCraftApp {
         let id = view.id;
         let at = view.typst_at.take();
         let request = view.comments.typst_request.take();
+        let dropped = view.comments.typst_drag.take_if(|d| d.done);
+        if let Some(drag) = dropped {
+            self.typst_moved(index, drag);
+        }
         if let Some(doc) = self.session.get(id) {
             let generation = doc.edit_generation();
             let view = &mut self.views[index];
@@ -1065,6 +1139,29 @@ impl PdfCraftApp {
         }
         if let Some((page, index, svg)) = request {
             self.typst_request(id, page, index, svg);
+        }
+    }
+
+    /// The editor's drawing was dropped on its page: what is written goes there. An annotation
+    /// being edited moves at once, as when it is dragged with the editor closed.
+    fn typst_moved(&mut self, index: usize, drag: LiveDrag) {
+        let Some(id) = self.views.get(index).map(|v| v.id).filter(|id| self.typst_draft.doc == Some(*id)) else { return };
+        self.typst_draft.focus = true;
+        let Some(page) = self.session.get(id).and_then(|d| d.info.pages.get(drag.page)) else { return };
+        let (a, b) = (page.view_to_user(0.0, 0.0), page.view_to_user(drag.by[0], drag.by[1]));
+        let (dx, dy) = (f64::from(b[0] - a[0]), f64::from(b[1] - a[1]));
+        let still = drag.by == [0.0; 2];
+        match self.typst_draft.target.as_mut() {
+            Some(TypstTarget::New { page, at }) if *page == drag.page => *at = [at[0] + dx, at[1] + dy],
+            Some(TypstTarget::Edit { page, index: k }) if *page == drag.page => {
+                let (page, k) = (*page, *k);
+                // It stays selected, with its handles to resize it.
+                self.views[index].comments.select_only((page, k));
+                if !still {
+                    self.apply_edit(Edit::MoveAnnotation { page, index: k, dx, dy });
+                }
+            }
+            _ => {}
         }
     }
 
@@ -1354,6 +1451,81 @@ mod tests {
         app.close_typst();
         app.typst_frame_requests(i);
         assert_eq!(app.views[i].comments.typst_live, None, "gone once the editor closes");
+    }
+
+    /// What is being written is dragged by its drawing on the page, a new annotation as well as one
+    /// whose code is edited, and the code stays; Escape puts it back; it can't leave its page.
+    #[test]
+    fn the_drawing_is_dragged_while_its_code_is_written() {
+        type H = egui_kittest::Harness<'static, PdfCraftApp>;
+        fn live(h: &mut H) -> [f32; 4] {
+            let start = std::time::Instant::now();
+            while (h.state().views[0].comments.typst_live.is_none() || h.state().views[0].page_screen_rect(0).is_none()) && start.elapsed().as_secs() < 60 {
+                h.run_steps(2);
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            h.run_steps(4);
+            h.state().views[0].comments.typst_live.expect("drawn once compiled").1
+        }
+        // Press the middle of the drawing and carry it by `by` points on screen; then let go, or Escape first.
+        fn drag(h: &mut H, by: egui::Vec2, escape: bool) {
+            let r = live(h);
+            let view = &h.state().views[0];
+            let info = &h.state().session.get(view.id).unwrap().info;
+            let from = view.page_xform(0).unwrap().user_rect(info, 0, r).center();
+            h.hover_at(from);
+            h.run_steps(1);
+            h.drag_at(from);
+            h.run_steps(1);
+            for k in 1..=4 {
+                h.hover_at(from + by * (k as f32 / 4.0));
+                h.run_steps(1);
+            }
+            if escape {
+                h.key_press(egui::Key::Escape);
+                h.run_steps(1);
+            }
+            h.drop_at(from + by);
+            h.run_steps(4);
+        }
+        let mut h: H = egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|_cc| {
+            let mut app = PdfCraftApp::new();
+            app.set_option("language", "en").unwrap();
+            app.open_bytes("doc.pdf", None, blank()).unwrap();
+            app.quick_tool = crate::QuickTool::Select;
+            app.views[0].typst_at = Some((0, [50.0, 350.0]));
+            app
+        });
+        h.run_steps(2);
+        h.state_mut().typst_draft.code = "$ a = 50 / 6 $".into();
+        let before = live(&mut h);
+        drag(&mut h, egui::vec2(60.0, 40.0), false);
+        let after = live(&mut h);
+        assert!(after[0] > before[0] && after[3] < before[3], "right and down: {before:?} → {after:?}");
+        assert_eq!(h.state().typst_draft.code, "$ a = 50 / 6 $");
+        assert!(matches!(h.state().typst_draft.target, Some(TypstTarget::New { page: 0, .. })), "still one new annotation");
+        drag(&mut h, egui::vec2(60.0, 40.0), true);
+        assert_eq!(live(&mut h), after, "Escape puts it back");
+        assert!(h.state().typst_draft.is_open(), "Escape let go of the drag alone");
+
+        assert!(h.state_mut().typst_validate());
+        h.state_mut().close_typst();
+        h.run_steps(2);
+        let id = h.state().views[0].id;
+        let placed = |h: &H| h.state().session.get(id).unwrap().info.annotations[0].rect;
+        let first = placed(&h);
+        assert!((first[0] - after[0]).abs() < 2.0 && (first[3] - after[3]).abs() < 2.0, "added where it was dropped: {first:?} vs {after:?}");
+
+        h.state_mut().views[0].comments.typst_request = Some((0, 0, false));
+        h.run_steps(2);
+        drag(&mut h, egui::vec2(-30.0, 50.0), false);
+        let moved = placed(&h);
+        assert!(moved[0] < first[0] && moved[3] < first[3], "the edited one moves: {first:?} → {moved:?}");
+        let shown = live(&mut h);
+        assert!((shown[0] - moved[0]).abs() < 2.0 && (shown[3] - moved[3]).abs() < 2.0, "and its drawing with it");
+        drag(&mut h, egui::vec2(-2000.0, 0.0), false);
+        assert!(placed(&h)[0] > -1.0, "it stays on the page: {:?}", placed(&h));
+        assert_eq!(h.state().session.get(id).unwrap().info.annotations.len(), 1);
     }
 
     /// A Typst note on selected words is linked to them and highlights them with it.
