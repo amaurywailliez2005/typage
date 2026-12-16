@@ -37,6 +37,7 @@ mod presenter;
 pub mod scroll_speed;
 mod selection;
 pub(super) mod signature_drag;
+mod touch;
 pub(super) mod wheel_boost;
 pub(super) mod wheel_pager;
 pub(super) mod wheel_reset;
@@ -675,6 +676,8 @@ pub struct DocView {
     wheel_boost_y: crate::wheel_boost::WheelBoost,
     /// Touchpad momentum after the fingers lift (#531).
     fling: crate::fling::Fling,
+    /// Typage: fingers scrolling the pages on a touch screen.
+    pub(crate) touch: touch::Touch,
     pub(crate) auto_scroll: crate::autoscroll::AutoScroll,
     /// Pages selected in the organize grid or the Pages panel (0-based). Empty means "the current page".
     pub selected: BTreeSet<usize>,
@@ -1151,6 +1154,7 @@ impl DocView {
             wheel_boost_x: Default::default(),
             wheel_boost_y: Default::default(),
             fling: Default::default(),
+            touch: Default::default(),
             auto_scroll: Default::default(),
             selected: BTreeSet::new(),
             select_anchor: None,
@@ -2776,6 +2780,11 @@ fn page_scroll_area(ui: &egui::Ui, view: &mut DocView, geometry: &ScrollGeometry
         let max = vec2((content_w - avail.width()).max(0.0), (content_h - avail.height()).max(0.0));
         scroll = scroll.scroll_offset((view.last_scroll - moved).clamp(Vec2::ZERO, max));
     }
+    // Typage: a finger scrolls the same way, before the pages are laid out.
+    if view.touch.moved != Vec2::ZERO && !middle_gesture {
+        let max = vec2((content_w - avail.width()).max(0.0), (content_h - avail.height()).max(0.0));
+        scroll = scroll.scroll_offset((view.last_scroll - view.touch.moved).clamp(Vec2::ZERO, max));
+    }
     if let Some(v) = view.sync_scroll.take() {
         scroll = scroll.scroll_offset(v);
     }
@@ -3075,6 +3084,10 @@ fn presentation_click_state(ui: &egui::Ui, view: &DocView, navigation_rect: Rect
 /// Pinch / ctrl+scroll zoom, anchored on the pointer or the current page.
 fn pinch_zoom(ui: &egui::Ui, view: &mut DocView, zoom_delta: f32, navigation_rect: Rect, enabled: bool) {
     if zoom_delta.is_finite() && zoom_delta > 0.0 && zoom_delta != 1.0 && enabled && ui.rect_contains_pointer(navigation_rect) {
+        // Typage: fingers on a touch screen zoom about the point between them.
+        if touch::pinch(ui, view, zoom_delta, navigation_rect) {
+            return;
+        }
         let z = view.zoom * zoom_delta;
         match zoom_anchor(ui) {
             Some(p) => view.zoom_at(z, p),
@@ -3341,6 +3354,7 @@ pub fn document_area(app: &mut PdfCraftApp, index: usize, ui: &mut egui::Ui) {
     let zoom_enabled = unobstructed && ui.is_enabled();
     let navigation_enabled = zoom_enabled && ui.input(|i| i.focused);
     let present = presentation_click_state(ui, view, navigation_rect, navigation_enabled && app.quick_tool == QuickTool::Select);
+    touch::update(ui, view, app.quick_tool, zoom_enabled, app.animation_effects.animates(app.motion.reduced));
     pinch_zoom(ui, view, zoom_delta, navigation_rect, zoom_enabled);
     view.viewport_screen = avail;
     let (auto_delta, edge_delta) = auto_scroll_deltas(ui, view, avail, unobstructed, invert_middle);

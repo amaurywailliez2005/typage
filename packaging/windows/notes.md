@@ -1,7 +1,8 @@
 Nouveautés de cette version :
 
-- Commentaires Typst : pendant que vous écrivez, attrapez l'aperçu sur la page et glissez-le où vous voulez, puis continuez à taper. Échap pendant le glissement le remet à sa place.
-- Formulaires : dans le panneau de gauche, toutes les couleurs de bordure et de fond restent accessibles, quelle que soit la largeur du panneau.
+- Écran tactile : faites défiler les pages en glissant un doigt, avec élan. Deux doigts zooment et déplacent la page avec n'importe quel outil.
+- En affichage d'une seule page, glissez le doigt au-delà du bord pour changer de page.
+- Avec un outil de dessin, un doigt dessine et deux doigts font défiler.
 
 Pour une première installation, téléchargez ci-dessous le fichier de votre système :
 

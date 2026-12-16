@@ -225,6 +225,11 @@ impl PageRouter {
         }
     }
 
+    /// The press held: the page it began on, who holds it, and whether that one declines its drag.
+    pub(in crate::canvas) fn held(&self) -> Option<(Option<usize>, Option<Owner>, bool)> {
+        self.began.map(|page| (page, self.capture.as_ref().map(|c| c.owner), self.capture.as_ref().is_some_and(|c| c.declines_drag)))
+    }
+
     /// What lay on top at the press with the objects selected together aside.
     pub(in crate::canvas) fn under_objects(&self) -> Option<Owner> {
         self.capture.as_ref().and_then(|c| c.under_objects)

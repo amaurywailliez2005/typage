@@ -548,9 +548,11 @@ pub(crate) fn page_input(
         view.forms.triggers.push((widget_ref(f, wi), pdfcraft_engine::FieldTrigger::MouseDown));
     }
     // A text field opens on the press rather than the click, so a drag that starts on it
-    // selects its text (#2213).
+    // selects its text (#2213). Typage: a finger's drag scrolls the page, so it opens on the tap.
+    let by_touch = view.touch.pressed;
     if f.kind == FormFieldKind::Text
         && usable
+        && !by_touch
         && let Some(at) = ptr.pressed()
         && view.forms.focus.as_ref().is_none_or(|x| !x.is_on(f, wi))
     {
@@ -597,7 +599,7 @@ pub(crate) fn page_input(
         // The press already committed the previous field and opened this one (above), unless
         // press and release came in one frame. Committing again would re-run a validation that
         // refused the value on the press.
-        FormFieldKind::Text if ptr.pressed().is_none() => {
+        FormFieldKind::Text if ptr.pressed().is_none() && !by_touch => {
             // An editor opened by the press cannot be hit until a frame has laid it out: the
             // release lands on the page and would take its focus away.
             if let Some(x) = view.forms.focus.as_mut().filter(|x| x.is_on(f, wi)) {

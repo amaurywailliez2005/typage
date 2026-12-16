@@ -89,7 +89,15 @@ impl Fling {
         }
     }
 
-    fn push(&mut self, now: f64, delta: Vec2) {
+    /// Typage: a finger on the page itself lifted at `now`, its motion [`Self::push`]ed: it glides on
+    /// whatever the platform, as none sends momentum for a touch screen.
+    pub(crate) fn lift(&mut self, now: f64) {
+        self.velocity = self.lift_velocity(now);
+        self.at = now;
+        self.samples.clear();
+    }
+
+    pub(crate) fn push(&mut self, now: f64, delta: Vec2) {
         if !(delta.x.is_finite() && delta.y.is_finite()) {
             return;
         }

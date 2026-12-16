@@ -164,7 +164,7 @@ fn edges_are_primary_finite_in_order_and_capped() {
 }
 
 /// The page modules: the per-page chain in `canvas::document_area` and what it calls.
-const PAGE_MODULES: [&str; 39] = [
+const PAGE_MODULES: [&str; 40] = [
     "canvas.rs",
     "canvas/page_input.rs",
     "canvas/area.rs",
@@ -201,6 +201,7 @@ const PAGE_MODULES: [&str; 39] = [
     "tools/object_ui.rs",
     "canvas/image_pick.rs",
     "canvas/signature_drag.rs",
+    "canvas/touch.rs",
     "tools/calc_order_ui.rs",
     "tools/stamps_ui.rs",
     "tools/typst_ui.rs",
@@ -243,7 +244,8 @@ const RAW_READS: [&str; 21] = [
 
 /// Functions in the page modules that are not page input and read egui's pointer state
 /// themselves: (file, function, why).
-const NOT_PAGE_INPUT: [(&str, &str, &str); 14] = [
+const NOT_PAGE_INPUT: [(&str, &str, &str); 15] = [
+    ("canvas/touch.rs", "update", "Typage: a finger scrolls the whole view, and is read before the pages are laid out"),
     ("canvas/area.rs", "zoom_anchor", "a pinch zooms the whole view, and is read before the pages' widget exists"),
     ("canvas/area.rs", "drawing_edge_pointer", "scrolls the view at its edges, read before the pages' widget exists"),
     ("canvas/area.rs", "glide_interrupted", "a press anywhere stops the touchpad's glide"),
@@ -614,17 +616,27 @@ const COMMENT_POINT_TESTERS: [(&str, &str, &str); 4] = [
 ];
 
 /// What reads who holds the press the pages hold.
-const ROUTER_READS: [&str; 4] = ["router.press_for(", "router.keeps_drag(", "PageRouter::press_for(", "PageRouter::keeps_drag("];
+const ROUTER_READS: [&str; 6] = [
+    "router.press_for(",
+    "router.keeps_drag(",
+    "router.held(",
+    "PageRouter::press_for(",
+    "PageRouter::keeps_drag(",
+    "PageRouter::held(",
+];
 
 /// The functions that read who holds the press: (file, function, why). The page view asks once per
 /// page and tells each module what the press is to its page (`PagePress`): modules never read the
 /// router, and outside `canvas` the compiler refuses them (its methods are `pub(in crate::canvas)`).
 /// An unused entry fails the test.
-const ROUTER_READERS: [(&str, &str, &str); 1] = [(
-    "canvas/page_input.rs",
-    "page_tool_input",
-    "the page view: what the press is to each page (`press_for`), and whether its drag is the text's (`keeps_drag`)",
-)];
+const ROUTER_READERS: [(&str, &str, &str); 2] = [
+    (
+        "canvas/page_input.rs",
+        "page_tool_input",
+        "the page view: what the press is to each page (`press_for`), and whether its drag is the text's (`keeps_drag`)",
+    ),
+    ("canvas/touch.rs", "update", "Typage: whether a finger's drag scrolls the view, or is of what it began on (`held`)"),
+];
 
 /// Words a page module's functions are not named with: a function that grabs or owns a press decides
 /// for itself whether the press is its own, which the page view tells it (`PagePress`).
@@ -651,8 +663,10 @@ fn takes_the_router(line: &str) -> bool {
 const PRESS_IGNORES: [&str; 1] = ["press_cancelled = true"];
 
 /// The one function that ignores a press until the button is up: (file, function, why).
-const PRESS_IGNORERS: [(&str, &str, &str); 1] =
-    [("canvas/page_input.rs", "cancel_on_escape", "Escape abandons the gesture the press drives, whichever tool's")];
+const PRESS_IGNORERS: [(&str, &str, &str); 2] = [
+    ("canvas/page_input.rs", "cancel_on_escape", "Escape abandons the gesture the press drives, whichever tool's"),
+    ("canvas/touch.rs", "begin", "Typage: a finger that scrolls the view takes its press from the pages, as Escape does"),
+];
 
 /// Page modules act on a press only when the router says it is theirs. The hits at the press
 /// point decide its owner once, in one place, and a `Hit` comes only from a module's hit test,
