@@ -67,7 +67,7 @@ chaque changement fait ensuite est visible dans l'historique.
 2. Cliquez sur la page à l'endroit voulu : la fenêtre Typst s'ouvre.
 3. Écrivez le code (par exemple `$ a^2 + b^2 = c^2 $`). L'aperçu se met à jour pendant la frappe ;
    les erreurs s'affichent avec leur numéro de ligne.
-4. **Valider** (ou Ctrl+Entrée) : le dessin est posé sur la page comme un vrai tampon PDF, visible
+4. **Valider** (ou Entrée ; Maj+Entrée passe à la ligne) : le dessin est posé sur la page comme un vrai tampon PDF, visible
    dans tous les lecteurs. Le code reste caché dans l'annotation.
 
 Ensuite : **double-clic** sur l'annotation (ou clic droit ▸ **Modifier le code Typst…**) pour

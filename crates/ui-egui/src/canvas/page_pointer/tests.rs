@@ -845,7 +845,7 @@ const RAW_KEY_READS: [&str; 17] = [
 /// `PageKeys` can't make (chords that wait for the menu bar instead, Escape ending what the pages
 /// hold, any key stopping a glide, the clipboard's hand-off to text fields): (file, function, why).
 const NOT_PAGE_KEYS: [(&str, &str, &str); 19] = [
-    ("tools/typst_ui.rs", "body", "Ctrl+Enter validates the Typst window, a modal dialog drawn over the pages, not the pages themselves"),
+    ("tools/typst_ui.rs", "body", "Enter and Ctrl+Enter validate the Typst window, a modal dialog drawn over the pages, not the pages themselves"),
     ("tools/typst_ui.rs", "box_keys", "Typage: the box shortcuts of the Typst editor, which put a box at its cursor while it shows the code, not keys of the pages"),
     (
         "app/clipboard.rs",

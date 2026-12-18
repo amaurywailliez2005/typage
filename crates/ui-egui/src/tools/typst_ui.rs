@@ -319,6 +319,9 @@ pub struct TypstDraft {
     /// Typst note on selected words: the passage's rectangle and its quads (user space), which
     /// the new annotation is linked to and which is highlighted with it.
     pub link: Option<([f64; 4], Vec<[f64; 8]>)>,
+    /// Typage: Enter was pressed on this code before its preview was ready: it is validated once
+    /// the preview shows it, unless it fails to compile or is changed first.
+    enter_for: Option<String>,
 }
 
 /// The person's own Typst functions, as they are being written.
@@ -708,11 +711,12 @@ pub(crate) fn body(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens) -> (boo
         }
     });
     // Typage: the person's templates: put one in the code, keep the code as one, or remove one.
-    widgets::section_title(ui, tl!("My templates"));
+    let title = section_label(ui, t, tl!("My templates"));
     ui.horizontal_wrapped(|ui| {
         let favorites = &mut app.typst_favorites;
         let (mut insert, mut remove) = (None, None);
-        craft_ui::ComboBox::from_id_salt("typst-favorites").selected_text(tl!("My templates")).width(150.0).show_ui(ui, |ui| {
+        // Typage: the list is named by its title, for screen readers.
+        let list = craft_ui::ComboBox::from_id_salt("typst-favorites").selected_text(tl!("My templates")).width(150.0).show_ui(ui, |ui| {
             if favorites.is_empty() {
                 ui.label(egui::RichText::new(tl!("None yet: write some code, then Save as template.")).color(t.text_muted));
             }
@@ -727,6 +731,7 @@ pub(crate) fn body(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens) -> (boo
                 });
             }
         });
+        list.response.labelled_by(title.id);
         if let Some((_, code)) = insert.and_then(|i| favorites.get(i)) {
             append(&mut d.code, code);
             d.focus = true;
@@ -790,13 +795,20 @@ pub(crate) fn body(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens) -> (boo
                     .layouter(&mut layouter)
                     .desired_rows(9)
                     .desired_width(f32::INFINITY)
-                    .char_limit(pdfcraft_engine::typst::MAX_SOURCE),
+                    .char_limit(pdfcraft_engine::typst::MAX_SOURCE)
+                    // Typage: Enter validates (below); Shift+Enter goes to the next line.
+                    .return_key(egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::Enter)),
             )
             .labelled_by(label.id)
         })
         .inner;
     if std::mem::take(&mut d.focus) {
         editor.request_focus();
+    }
+    let enter = editor.has_focus()
+        && ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Key { key: egui::Key::Enter, pressed: true, modifiers, .. } if modifiers.is_none())));
+    if enter {
+        d.enter_for = Some(d.code.clone());
     }
     // Typage: the drawing is shown on the page, where it goes (see `TypstDraft::live`); here only
     // what is wrong with the code, and the compiler's warnings.
@@ -886,7 +898,7 @@ pub(crate) fn body(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens) -> (boo
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let ok = ui.add_enabled_ui(ready, |ui| widgets::pill_button(ui, tl!("Validate"), true)).inner;
-            if ok.on_hover_text(tl!("Ctrl+Enter")).clicked() {
+            if ok.on_hover_text(tl!("Enter (Shift+Enter: new line)")).clicked() {
                 validate = true;
             }
             if widgets::pill_button(ui, tl!("Cancel"), false).clicked() {
@@ -896,6 +908,17 @@ pub(crate) fn body(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens) -> (boo
     });
     if ready && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter)) {
         validate = true;
+    }
+    if let Some(code) = d.enter_for.clone() {
+        let failed = d.shown_for.as_deref() == Some(code.as_str()) && matches!(d.shown, Some(Err(_)));
+        if code != d.code || failed {
+            d.enter_for = None;
+        } else if ready {
+            d.enter_for = None;
+            validate = true;
+        } else {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+        }
     }
     (validate, cancel, export)
 }
@@ -1451,6 +1474,42 @@ mod tests {
         app.close_typst();
         app.typst_frame_requests(i);
         assert_eq!(app.views[i].comments.typst_live, None, "gone once the editor closes");
+    }
+
+    /// Enter validates what is written, once its drawing is ready; Shift+Enter goes to the next line.
+    #[test]
+    fn enter_validates_and_shift_enter_goes_to_the_next_line() {
+        type H = egui_kittest::Harness<'static, PdfCraftApp>;
+        let mut h: H = egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|_cc| {
+            let mut app = PdfCraftApp::new();
+            app.set_option("language", "en").unwrap();
+            app.open_bytes("doc.pdf", None, blank()).unwrap();
+            app.quick_tool = crate::QuickTool::Select;
+            app.views[0].typst_at = Some((0, [50.0, 350.0]));
+            app
+        });
+        h.run_steps(4);
+        assert!(h.state().typst_draft.is_open());
+        h.state_mut().typst_draft.code = "$ a $".into();
+        h.run_steps(2);
+        h.key_press(egui::Key::End);
+        h.run_steps(1);
+        h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::Enter);
+        h.run_steps(2);
+        h.event(egui::Event::Text("b".into()));
+        h.run_steps(2);
+        assert_eq!(h.state().typst_draft.code, "$ a $\nb", "Shift+Enter goes to the next line");
+        assert!(h.state().typst_draft.is_open());
+        // Pressed at once, before the drawing is ready: it is placed once it is.
+        h.key_press(egui::Key::Enter);
+        let start = std::time::Instant::now();
+        while h.state().typst_draft.is_open() && start.elapsed().as_secs() < 60 {
+            h.run_steps(2);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(!h.state().typst_draft.is_open(), "Enter validated");
+        let id = h.state().views[0].id;
+        assert_eq!(h.state().session.get(id).unwrap().info.annotations.len(), 1, "the annotation is on the page");
     }
 
     /// What is being written is dragged by its drawing on the page, a new annotation as well as one

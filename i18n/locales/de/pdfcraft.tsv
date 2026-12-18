@@ -4183,3 +4183,4 @@ document scrollbar width	Wide	Breit
 	Field “{name}”	Feld „{name}“
 	These fields can't be edited together; select fields of the same kind.	Diese Felder lassen sich nicht zusammen bearbeiten; wählen Sie Felder derselben Art aus.
 	The first field selected stays in place.	Das zuerst ausgewählte Feld bleibt an seinem Platz.
+	Enter (Shift+Enter: new line)	Eingabe (Umschalt+Eingabe: neue Zeile)

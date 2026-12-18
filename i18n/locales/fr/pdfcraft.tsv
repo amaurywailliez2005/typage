@@ -4767,3 +4767,4 @@ review-suggestion	Replacement text	Texte de remplacement
 	Field “{name}”	Champ « {name} »
 	These fields can't be edited together; select fields of the same kind.	Ces champs ne se modifient pas ensemble ; sélectionnez des champs du même type.
 	The first field selected stays in place.	Le premier champ sélectionné reste en place.
+	Enter (Shift+Enter: new line)	Entrée (Maj+Entrée : nouvelle ligne)
