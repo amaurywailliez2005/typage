@@ -1,9 +1,8 @@
 Nouveautés de cette version :
 
-- Commentaires Typst : Entrée valide le commentaire, Maj+Entrée passe à la ligne. Si l'aperçu n'est pas encore prêt, il est posé dès qu'il l'est.
-- Écran tactile : faites défiler les pages en glissant un doigt, avec élan. Deux doigts zooment et déplacent la page avec n'importe quel outil.
-- En affichage d'une seule page, glissez le doigt au-delà du bord pour changer de page.
-- Avec un outil de dessin, un doigt dessine et deux doigts font défiler.
+- Commentaires Typst : en glissant les réglages Largeur max., Taille ou Interligne, le commentaire change sur la page pendant le glissement, sans attendre qu'on relâche.
+- Commentaires Typst : Entrée valide le commentaire, Maj+Entrée passe à la ligne.
+- Écran tactile : faites défiler les pages en glissant un doigt, avec élan. Deux doigts zooment et déplacent la page.
 
 Pour une première installation, téléchargez ci-dessous le fichier de votre système :
 

@@ -305,6 +305,9 @@ pub struct TypstDraft {
     texture: Option<egui::TextureHandle>,
     /// A compilation running in the background: its code and where it puts its result.
     job: Option<(String, Outcome)>,
+    /// Typage: the width and line spacing the running compilation lays the code out with. One that
+    /// changed meanwhile (a slider being dragged) compiles again as soon as it is done.
+    job_layout: (Option<f64>, f64),
     /// When the code last changed (egui time), to wait for a pause in typing.
     changed_at: f64,
     last_code: String,
@@ -392,7 +395,9 @@ impl TypstDraft {
             let done = outcome.lock().unwrap_or_else(PoisonError::into_inner).take();
             match done {
                 Some(result) => {
-                    self.shown_for = Some(code.clone());
+                    // Laid out for another width or spacing than now: shown, and done again.
+                    let current = self.job_layout == (max_width, pdfcraft_engine::typst::leading());
+                    self.shown_for = current.then(|| code.clone());
                     self.job = None;
                     match result {
                         Ok(p) => {
@@ -421,6 +426,7 @@ impl TypstDraft {
         let code = self.code.clone();
         let outcome: Outcome = Arc::default();
         self.job = Some((code.clone(), outcome.clone()));
+        self.job_layout = (max_width, pdfcraft_engine::typst::leading());
         compile_in_background(code, max_width, outcome, ctx.clone());
         ctx.request_repaint_after(std::time::Duration::from_millis(50));
     }
@@ -607,9 +613,6 @@ pub(crate) fn panel(app: &mut PdfCraftApp, ui: &mut egui::Ui, t: &Tokens) {
 
 /// Typage: a slider was let go, or changed by a click or a key: the drawing is made again
 /// then, not at every step of a drag, which made the window lag.
-fn settled(r: &egui::Response) -> bool {
-    r.drag_stopped() || (r.changed() && !r.dragged())
-}
 
 /// The Typst editor's content. Returns (validate, cancel, export as SVG).
 pub(crate) fn body(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens) -> (bool, bool, bool) {
@@ -851,22 +854,25 @@ pub(crate) fn body(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens) -> (boo
         }
     }
     let stale = d.shown_for.as_deref() != Some(d.code.as_str());
-    if stale && d.shown.is_some() && !d.code.trim().is_empty() {
-        ui.label(egui::RichText::new(tl!("Updating the preview…")).small().color(t.text_muted));
-    }
+    // Typage: the line keeps its place when empty, so the sliders below don't move while one is
+    // dragged and the preview is compiled again.
+    let updating = stale && d.shown.is_some() && !d.code.trim().is_empty();
+    ui.label(egui::RichText::new(if updating { tl!("Updating the preview…") } else { " " }).small().color(t.text_muted));
     widgets::section_title(ui, tl!("Layout"));
     if editing {
         ui.label(egui::RichText::new(tl!("The annotation keeps its place and its size. Move or resize it on the page with the Select tool.")).small().color(t.text_muted));
     } else {
         ui.horizontal(|ui| {
             let l = ui.label(tl!("Size:"));
+            // Typage: each slider keeps its own id however the rows above change, so a drag stays on it.
             let size = ui
-                .add(egui::Slider::new(&mut d.scale, 0.25..=4.0).custom_formatter(|v, _| format!("{:.0} %", v * 100.0)).custom_parser(|s| {
+                .push_id("typst-size", |ui| ui.add(egui::Slider::new(&mut d.scale, 0.25..=4.0).custom_formatter(|v, _| format!("{:.0} %", v * 100.0)).custom_parser(|s| {
                     s.trim().trim_end_matches('%').trim().parse::<f64>().ok().map(|v| v / 100.0)
-                }))
+                })))
+                .inner
                 .labelled_by(l.id);
             // The lines wrap at another width once the size changes.
-            if settled(&size) {
+            if size.changed() {
                 d.shown_for = None;
             }
         });
@@ -875,7 +881,8 @@ pub(crate) fn body(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens) -> (boo
     ui.horizontal(|ui| {
         let l = ui.label(tl!("Maximum width:"));
         let slider = egui::Slider::new(wrap, MIN_WRAP_CM..=MAX_WRAP_CM).step_by(0.5).custom_formatter(|v, _| format!("{v:.1} cm"));
-        if settled(&ui.add(slider).labelled_by(l.id).on_hover_text(tl!("Longer lines go on to the next line"))) {
+        // Typage: the drawing follows the slider while it is dragged, compiled again as often as it can.
+        if ui.push_id("typst-wrap", |ui| ui.add(slider)).inner.labelled_by(l.id).on_hover_text(tl!("Longer lines go on to the next line")).changed() {
             d.shown_for = None;
         }
     });
@@ -884,7 +891,7 @@ pub(crate) fn body(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens) -> (boo
         let l = ui.label(tl!("Space between lines:"));
         let (lo, hi) = (pdfcraft_engine::typst::MIN_LEADING, pdfcraft_engine::typst::MAX_LEADING);
         let slider = egui::Slider::new(spacing, lo..=hi).step_by(0.05).custom_formatter(|v, _| format!("{v:.2} em"));
-        if settled(&ui.add(slider).labelled_by(l.id).on_hover_text(tl!("Wider, the lines of a text or an equation no longer touch"))) {
+        if ui.push_id("typst-leading", |ui| ui.add(slider)).inner.labelled_by(l.id).on_hover_text(tl!("Wider, the lines of a text or an equation no longer touch")).changed() {
             pdfcraft_engine::typst::set_leading(*spacing);
             d.shown_for = None;
         }
@@ -1474,6 +1481,51 @@ mod tests {
         app.close_typst();
         app.typst_frame_requests(i);
         assert_eq!(app.views[i].comments.typst_live, None, "gone once the editor closes");
+    }
+
+    /// The drawing on the page follows the Maximum width slider while it is dragged, before it is let go.
+    #[test]
+    fn the_drawing_follows_the_width_slider_while_it_is_dragged() {
+        type H = egui_kittest::Harness<'static, PdfCraftApp>;
+        fn live(h: &mut H) -> [f32; 4] {
+            let start = std::time::Instant::now();
+            while (h.state().typst_draft.job.is_some() || h.state().views[0].comments.typst_live.is_none()) && start.elapsed().as_secs() < 60 {
+                h.run_steps(2);
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            h.run_steps(2);
+            h.state().views[0].comments.typst_live.expect("drawn once compiled").1
+        }
+        let mut h: H = egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|_cc| {
+            let mut app = PdfCraftApp::new();
+            app.set_option("language", "en").unwrap();
+            app.open_bytes("doc.pdf", None, blank()).unwrap();
+            app.quick_tool = crate::QuickTool::Select;
+            app.views[0].typst_at = Some((0, [20.0, 380.0]));
+            app.typst_wrap_cm = 9.0;
+            app
+        });
+        h.run_steps(2);
+        h.state_mut().typst_draft.code = "Some words that go on and on, long enough to wrap onto several lines at any width.".into();
+        let wide = live(&mut h);
+        use egui_kittest::kittest::Queryable as _;
+        let bar = h.get_by_role_and_label(egui::accesskit::Role::Slider, "Maximum width:").rect();
+        let from = bar.center();
+        h.hover_at(from);
+        h.run_steps(1);
+        h.drag_at(from);
+        h.run_steps(1);
+        for k in 1..=6 {
+            h.hover_at(egui::pos2(from.x - (from.x - bar.left()) * k as f32 / 6.0, from.y));
+            h.run_steps(1);
+        }
+        let narrow = live(&mut h);
+        assert!(h.state().typst_wrap_cm < 9.0, "the slider moved: {}", h.state().typst_wrap_cm);
+        assert_eq!(h.state().typst_draft.scale, 1.0, "the Size slider above stays");
+        assert_eq!(pdfcraft_engine::typst::leading(), pdfcraft_engine::typst::DEFAULT_LEADING, "and the spacing below");
+        assert!(narrow[2] - narrow[0] < wide[2] - wide[0], "narrower before the slider is let go: {wide:?} → {narrow:?}");
+        h.drop_at(egui::pos2(bar.left(), from.y));
+        h.run_steps(2);
     }
 
     /// Enter validates what is written, once its drawing is ready; Shift+Enter goes to the next line.
