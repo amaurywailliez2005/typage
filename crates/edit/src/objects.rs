@@ -12,7 +12,7 @@ use crate::{Content, EditError};
 mod clip;
 pub use clip::{CopiedObjects, copy_objects, paste_objects};
 
-pub const MAX_MOVE_OBJECTS: usize = 1_000;
+pub const MAX_MOVE_OBJECTS: usize = 10_000;
 const MAX_PAGE_OBJECTS: usize = 10_000;
 const MAX_COORDINATE: f64 = 1e9;
 const MAX_CONTENT_BYTES: usize = 128 * 1024 * 1024;
@@ -135,7 +135,7 @@ fn page_annotations(doc: &Document, page: usize) -> Vec<EditableObject> {
 /// refer to the original inventories. A refusal leaves the graph, including overlay, untouched.
 pub fn move_objects(doc: &mut Document, page: usize, targets: &[ObjectTarget], offset: [f64; 2]) -> Result<(), EditError> {
     if targets.is_empty() || targets.len() > MAX_MOVE_OBJECTS {
-        return Err(EditError::Invalid("select between 1 and 1000 objects to move".into()));
+        return Err(EditError::Invalid("select between 1 and 10000 objects to move".into()));
     }
     if !offset.iter().all(|v| v.is_finite() && v.abs() <= MAX_COORDINATE) || offset == [0.0, 0.0] {
         return Err(EditError::Invalid("the move must be finite and non-zero".into()));

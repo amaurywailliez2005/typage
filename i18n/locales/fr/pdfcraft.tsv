@@ -2861,7 +2861,7 @@ calendar weekday	Sa	Sa
 	Select all	Tout sélectionner
 	Select all pages (Organize)	Sélectionner toutes les pages (Organiser)
 	Select at least one other page.	Sélectionnez au moins une autre page.
-	Select at most 1000 objects at a time.	Sélectionnez au maximum 1000 objets à la fois.
+	Select at most 10000 objects at a time.	Sélectionnez au maximum 10 000 objets à la fois.
 	Select data files to merge	Sélectionnez les fichiers de données à fusionner
 	Select files to compare	Sélectionner les fichiers à comparer
 	Select format category:	Choisir la catégorie de format :

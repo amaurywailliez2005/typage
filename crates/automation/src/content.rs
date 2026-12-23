@@ -382,7 +382,7 @@ impl Automation {
                 .filter(|t| (shapes || t.kind != ObjectKind::Shape) && (comments || t.kind != ObjectKind::Annotation))
                 .collect();
             if all.is_empty() || all.len() > MAX_MOVE_OBJECTS {
-                return Err(failed(format!("page {} has {} objects; select 1–1000", page + 1, all.len())));
+                return Err(failed(format!("page {} has {} objects; select 1–10000", page + 1, all.len())));
             }
             return Ok(all);
         }
@@ -390,7 +390,7 @@ impl Automation {
             .get("objects")
             .and_then(Value::as_array)
             .filter(|r| !r.is_empty() && r.len() <= MAX_MOVE_OBJECTS)
-            .ok_or_else(|| bad("objects must contain 1–1000 references from object_list (or pass all: true)"))?;
+            .ok_or_else(|| bad("objects must contain 1–10000 references from object_list (or pass all: true)"))?;
         let mut targets = Vec::with_capacity(rows.len());
         for row in rows {
             let row = row.as_object().ok_or_else(|| bad("each object must contain kind and index"))?;

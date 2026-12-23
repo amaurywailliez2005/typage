@@ -714,8 +714,10 @@ impl MarkedContent {
         if let Some(Some((start, open, logical))) = self.actual_text.pop() {
             let tail = shown.split_off(start.min(shown.len()));
             if tail.iter().any(|s| s.glyph_count > 0) {
-                let mut items = tail.into_iter();
+                let (moves, items) = split_moves(tail);
+                let mut items = items.into_iter();
                 if let Some(mut first) = items.next() {
+                    first.extra_ops.extend(moves);
                     for item in items {
                         first.glyph_count = first.glyph_count.saturating_add(item.glyph_count);
                         first.extra_ops.push(item.op);
@@ -744,6 +746,26 @@ impl MarkedContent {
             }
         }
     }
+}
+
+/// Typage: sets apart, among the runs of an `/ActualText` span, the numeric-only `TJ` pairs a move
+/// (`translate_blocks`) puts around a run: the first carries the pen to the moved glyphs, the
+/// second brings it back by as much. They are no gap of the text, so they must not stretch the
+/// span's box back to where it was. Returns their operators and the other runs, in order.
+fn split_moves(items: Vec<Shown>) -> (Vec<usize>, Vec<Shown>) {
+    let mut moves = std::collections::BTreeSet::new();
+    for (at, _) in items.iter().enumerate().filter(|(_, s)| s.glyph_count > 0) {
+        let before = items.iter().take(at).rev();
+        for (out, back) in before.zip(items.iter().skip(at + 1)) {
+            let cancel = (out.advance + back.advance).abs() <= 1e-6 * out.advance.abs().max(1.0);
+            if out.glyph_count > 0 || back.glyph_count > 0 || out.advance == 0.0 || !cancel {
+                break;
+            }
+            moves.extend([out.op, back.op]);
+        }
+    }
+    let kept = items.into_iter().filter(|s| !moves.contains(&s.op)).collect();
+    (moves.into_iter().collect(), kept)
 }
 
 struct TextRunState<'a> {

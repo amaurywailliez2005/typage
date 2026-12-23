@@ -55,7 +55,7 @@ impl CopiedObjects {
 /// is not changed.
 pub fn copy_objects(doc: &Document, page: usize, targets: &[ObjectTarget]) -> Result<CopiedObjects, EditError> {
     if targets.is_empty() || targets.len() > MAX_MOVE_OBJECTS {
-        return Err(EditError::Invalid("select between 1 and 1000 objects to copy".into()));
+        return Err(EditError::Invalid("select between 1 and 10000 objects to copy".into()));
     }
     // Typage: comments are copied with the comment tools, not with the page's objects.
     if targets.iter().any(|t| t.kind == ObjectKind::Annotation) {

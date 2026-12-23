@@ -1,8 +1,8 @@
 Nouveautés de cette version :
 
-- Commentaires Typst : la taille se règle en points (11 pt par défaut), avec le curseur, et elle reste modifiable quand on rouvre un commentaire par double-clic.
-- Modifier un PDF : quatre cases choisissent ce que prend la sélection : Texte, Images, Lignes et fonds, Commentaires et annotations Typst. Tout ce qui est sélectionné se déplace ensemble et s'annule en une fois.
-- Modifier un PDF : le déplacement ne bloque plus sur les titres écrits par Word, et un refus en donne la raison.
+- Modifier un PDF : un titre écrit par Word se déplace autant de fois que voulu, seul ou en groupe. Il se bloquait après le premier déplacement.
+- Modifier un PDF : la sélection reste en place après un déplacement de groupe.
+- Modifier un PDF : Tout sélectionner accepte jusqu'à 10 000 objets par page au lieu de 1000.
 
 Pour une première installation, téléchargez ci-dessous le fichier de votre système :
 

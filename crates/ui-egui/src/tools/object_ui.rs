@@ -160,22 +160,8 @@ impl ObjectSelection {
             self.gesture = None;
             let expected = self.pending.take();
             let remapped = self.page.zip(expected).and_then(|(page, expected)| {
-                let inventory = doc.editable_objects(page).ok()?;
-                let mut out = Vec::new();
-                for old in expected {
-                    let mut matches = inventory.iter().filter(|o| {
-                        o.target.kind == old.target.kind
-                            && o.content_type == old.content_type
-                            && o.text == old.text
-                            && o.rect.iter().zip(old.rect).all(|(a, b)| (a - b).abs() < 0.01)
-                    });
-                    let object = matches.next()?;
-                    if matches.next().is_some() || out.iter().any(|o: &EditableObject| o.target == object.target) {
-                        return None;
-                    }
-                    out.push(object.clone());
-                }
-                Some(out)
+                let objects = follow(expected, doc.editable_objects(page).ok()?);
+                (!objects.is_empty()).then_some(objects)
             });
             if let Some(objects) = remapped {
                 self.selected = objects;
@@ -239,6 +225,47 @@ impl ObjectSelection {
     }
 }
 
+/// Typage: the objects of `inventory` that the selection, last seen as `expected`, is now. Each is
+/// found where it should be; text the page now groups in other paragraphs (a move can join two
+/// neighbours, or part them) is found by the place it covers. One that can't be found leaves the
+/// selection, and the rest stays selected.
+fn follow(expected: Vec<EditableObject>, inventory: Vec<EditableObject>) -> Vec<EditableObject> {
+    let mut left: Vec<Option<EditableObject>> = inventory.into_iter().map(Some).collect();
+    let (mut out, mut lost) = (Vec::new(), Vec::new());
+    for old in expected {
+        let place = left.iter().position(|o| {
+            o.as_ref().is_some_and(|o| {
+                o.target.kind == old.target.kind
+                    && o.content_type == old.content_type
+                    && o.text == old.text
+                    && o.rect.iter().zip(old.rect).all(|(a, b)| (a - b).abs() < 0.05)
+            })
+        });
+        match place.and_then(|i| left.get_mut(i)?.take()) {
+            Some(object) => out.push(object),
+            None => lost.push(old),
+        }
+    }
+    for kind in [ObjectKind::Text, ObjectKind::Annotation, ObjectKind::Added, ObjectKind::Image, ObjectKind::Shape] {
+        let places: Vec<[f64; 4]> = lost.iter().filter(|o| o.target.kind == kind).map(|o| o.rect).collect();
+        let Some(all) = places.iter().copied().reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]) else { continue };
+        let inside = |r: [f64; 4], x: f64, y: f64| x >= r[0] - 1.0 && x <= r[2] + 1.0 && y >= r[1] - 1.0 && y <= r[3] + 1.0;
+        for slot in &mut left {
+            let found = slot.as_ref().is_some_and(|o| {
+                let r = o.rect;
+                o.target.kind == kind
+                    && inside(all, r[0], r[1])
+                    && inside(all, r[2], r[3])
+                    && places.iter().any(|p| inside(*p, (r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0))
+            });
+            if found {
+                out.extend(slot.take());
+            }
+        }
+    }
+    out
+}
+
 fn screen(xf: &PageXform, info: &DocInfo, page: usize, object: &EditableObject) -> Rect {
     xf.user_rect(info, page, object.rect.map(|v| v as f32))
 }
@@ -277,7 +304,7 @@ fn leave_single(view: &mut DocView) {
 pub(crate) fn select_all(view: &mut DocView, doc: &Document) {
     let page = view.current;
     match view.objects.inventory(doc, page) {
-        Ok(objects) if objects.len() > MAX_MOVE_OBJECTS => view.objects.notice = Some(tl!("Select at most 1000 objects at a time.").into()),
+        Ok(objects) if objects.len() > MAX_MOVE_OBJECTS => view.objects.notice = Some(tl!("Select at most 10000 objects at a time.").into()),
         Ok(objects) => {
             view.objects.clear();
             if !objects.is_empty() {
@@ -439,7 +466,7 @@ fn input(s: &mut ObjectSelection, cx: PageToolContext<'_>, press: PagePress, vie
                     if selected.len() <= MAX_MOVE_OBJECTS {
                         s.selected = selected;
                     } else {
-                        s.notice = Some(tl!("Select at most 1000 objects at a time.").into());
+                        s.notice = Some(tl!("Select at most 10000 objects at a time.").into());
                     }
                 }
                 if s.selected.is_empty() {
@@ -488,7 +515,7 @@ fn input(s: &mut ObjectSelection, cx: PageToolContext<'_>, press: PagePress, vie
                     } else if s.selected.len() < MAX_MOVE_OBJECTS {
                         s.selected.push(object.clone());
                     } else {
-                        s.notice = Some(tl!("Select at most 1000 objects at a time.").into());
+                        s.notice = Some(tl!("Select at most 10000 objects at a time.").into());
                     }
                 }
                 None => s.gesture = Some(Gesture { start: p, now: p, marquee: true, additive: true }),
@@ -644,6 +671,25 @@ pub(crate) fn move_error(error: &pdfcraft_engine::EditError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Typage: when a move makes the page group its text otherwise, what was selected stays
+    /// selected, and text that was not does not join it.
+    #[test]
+    fn a_moved_selection_survives_regrouped_text() {
+        let object = |kind, index, text: &str, rect| EditableObject { target: ObjectTarget { kind, index }, rect, content_type: "text", text: Some(text.into()) };
+        let selected = vec![
+            object(ObjectKind::Text, 0, "Title", [10.0, 100.0, 60.0, 112.0]),
+            object(ObjectKind::Text, 1, "one", [10.0, 80.0, 40.0, 90.0]),
+            object(ObjectKind::Text, 2, "two", [10.0, 68.0, 40.0, 78.0]),
+        ];
+        let page = vec![
+            object(ObjectKind::Text, 0, "Title", [10.0, 100.0, 60.0, 112.0]),
+            object(ObjectKind::Text, 1, "one two", [10.0, 68.0, 40.0, 90.0]),
+            object(ObjectKind::Text, 2, "other", [10.0, 20.0, 40.0, 30.0]),
+        ];
+        let now: Vec<_> = follow(selected, page).into_iter().map(|o| o.text.unwrap()).collect();
+        assert_eq!(now, ["Title", "one two"]);
+    }
 
     fn t(kind: ObjectKind, index: usize) -> ObjectTarget {
         ObjectTarget { kind, index }

@@ -306,6 +306,35 @@ fn a_heading_in_marked_content_moves() {
     let title = editable_objects(&doc, 0).unwrap().into_iter().find(|o| o.text.as_deref() == Some("Title")).expect("the heading is listed");
     let mut work = doc.clone();
     move_objects(&mut work, 0, &[title.target], [10.0, -5.0]).unwrap();
-    let moved = editable_objects(&work, 0).unwrap().into_iter().find(|o| o.text.as_deref() == Some("Title")).unwrap();
-    assert!((moved.rect[0] - title.rect[0] - 10.0).abs() < 0.01 && (moved.rect[1] - title.rect[1] + 5.0).abs() < 0.01, "{:?} -> {:?}", title.rect, moved.rect);
+    let find = |doc: &Document| editable_objects(doc, 0).unwrap().into_iter().find(|o| o.text.as_deref() == Some("Title")).unwrap();
+    // And again, as often as it is dragged, its box going with it at its own size.
+    for times in 1..=30 {
+        let moved = find(&work);
+        for (side, by) in [(0, 10.0), (1, -5.0), (2, 10.0), (3, -5.0)] {
+            assert!((moved.rect[side] - title.rect[side] - by * f64::from(times)).abs() < 0.01, "move {times}: {:?} -> {:?}", title.rect, moved.rect);
+        }
+        move_objects(&mut work, 0, &[moved.target], [10.0, -5.0]).unwrap();
+    }
+}
+
+/// Typage: dragging the page's text, lines and backgrounds again and again changes the move
+/// already there instead of adding one each time: a full page must not reach its size limit.
+#[test]
+fn moving_again_does_not_grow_the_page() {
+    let doc = two_pages("0.9 g 10 10 50 50 re f 0 g BT /F1 24 Tf 20 200 Td (Title) Tj 0 -40 Td (Two) Tj ET", "");
+    let size = |d: &Document| crate::text::content_streams(d, &pdfcraft_model::pages(d)[0].dict).unwrap().iter().map(|s| pdfcraft_content::parse(&s.data).ops.len()).sum::<usize>();
+    let step = |d: &mut Document| {
+        let all: Vec<_> = editable_objects(d, 0).unwrap().iter().map(|o| o.target).collect();
+        move_objects(d, 0, &all, [4.0, -3.0]).unwrap();
+    };
+    let mut work = doc.clone();
+    step(&mut work);
+    let once = size(&work);
+    for _ in 0..9 {
+        step(&mut work);
+    }
+    assert_eq!(size(&work), once);
+    for (a, b) in editable_objects(&doc, 0).unwrap().iter().zip(editable_objects(&work, 0).unwrap()) {
+        assert!((b.rect[0] - a.rect[0] - 40.0).abs() < 0.01 && (b.rect[1] - a.rect[1] + 30.0).abs() < 0.01, "{:?} -> {:?}", a.rect, b.rect);
+    }
 }

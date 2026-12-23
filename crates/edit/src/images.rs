@@ -2141,6 +2141,7 @@ pub(crate) fn translate_shapes(doc: &mut Document, page: usize, indexes: &[usize
     let ops = pieces.parse().ops;
     let mut starts = std::collections::BTreeMap::new();
     let mut ends = std::collections::BTreeSet::new();
+    let mut folds = std::collections::BTreeMap::new();
     for index in indexes {
         let shape = shapes.get(*index).ok_or_else(|| EditError::Invalid("a selected shape no longer exists".into()))?;
         let inverse = shape.matrix.invert().ok_or_else(|| EditError::Invalid("a selected shape has no area".into()))?;
@@ -2152,10 +2153,22 @@ pub(crate) fn translate_shapes(doc: &mut Document, page: usize, indexes: &[usize
         if !ops.get(shape.start).is_some_and(|op| op.is("m") || op.is("re")) || ops.get(shape.paint).is_none() {
             return Err(EditError::Invalid("a selected shape operation is missing".into()));
         }
+        // Typage: alone in its `q … cm … Q` (as an earlier move leaves it), its `cm` takes the
+        // new move too, so dragging again never grows the page.
+        let own = shape.start.checked_sub(1).zip(shape.start.checked_sub(2)).filter(|(_, q)| ops.get(*q).is_some_and(|op| op.is("q")));
+        let own = own.filter(|_| ops.get(shape.paint.saturating_add(1)).is_some_and(|op| op.is("Q")));
+        let folded = own.and_then(|(cm, _)| Some((cm, movement.then(&Matrix(ops.get(cm).filter(|op| op.is("cm"))?.nums::<6>()?)))));
+        if let Some((cm, m)) = folded.filter(|(_, m)| m.0.iter().all(|v| v.is_finite() && v.abs() <= 1e12)) {
+            folds.insert(cm, m);
+            continue;
+        }
         starts.insert(shape.start, movement);
         ends.insert(shape.paint);
     }
     let data = crate::text::splice(&pieces, &ops, |index| {
+        if let Some(m) = folds.remove(&index) {
+            return (vec![Op::new("cm", m.0.map(Object::Real).to_vec())], false);
+        }
         if let Some(m) = starts.remove(&index) {
             return (vec![Op::new("q", vec![]), Op::new("cm", m.0.map(Object::Real).to_vec())], true);
         }
