@@ -904,7 +904,11 @@ fn card_typst(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens, ctx: &mut Pr
     ctx.label(ui, tl!("New annotations"), theme::semibold(12.5), t.text);
     ui.horizontal(|ui| {
         let l = ctx.label_primary(ui, tl!("Size"), t);
-        ui.add(egui::Slider::new(&mut p.default_scale, 0.25..=4.0).custom_formatter(|v, _| format!("{:.0} %", v * 100.0))).labelled_by(l.id);
+        // Typage: in points of text, as in the Typst window.
+        let mut pt = p.default_scale * crate::tools::typst_ui::BASE_PT;
+        if ui.add(crate::tools::typst_ui::size_slider(&mut pt)).labelled_by(l.id).changed() {
+            p.default_scale = pt / crate::tools::typst_ui::BASE_PT;
+        }
     });
     ui.horizontal(|ui| {
         let l = ctx.label_primary(ui, tl!("Maximum width"), t);

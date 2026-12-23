@@ -118,11 +118,12 @@ En ligne de commande : outils `typst_add`, `typst_edit`, `typst_wrap`, `typst_so
 
 ## Modifier un PDF : choisir ce qu’on sélectionne
 
-Dans **Modifier un PDF**, la liste de sélection choisit ce que prennent le clic, le rectangle
-et **Tout sélectionner** : **Texte et images** (par défaut), **Texte seulement**,
-**Images seulement**, ou **Tout, lignes et fonds compris** (traits, cadres et fonds de la page,
-que l’on peut déplacer, copier ou supprimer). Les traits et fonds se prennent avec le rectangle,
-Maj+clic ou Tout sélectionner, pas avec un simple clic.
+Dans **Modifier un PDF**, des cases à cocher choisissent ce que prennent le clic, le rectangle
+et **Tout sélectionner**, chacune à part : **Texte**, **Images** (cochées par défaut),
+**Lignes et fonds** (traits, cadres et fonds de la page) et **Commentaires et annotations Typst**.
+Tout ce qui est sélectionné se déplace ensemble, d’un seul glissement, et s’annule en une fois.
+Les traits et fonds se prennent avec le rectangle, Maj+clic ou Tout sélectionner, pas avec un
+simple clic. Si un déplacement est refusé, le message en donne la raison.
 
 Le vérificateur d'accessibilité est mis de côté pour le moment (les outils de balisage restent).
 

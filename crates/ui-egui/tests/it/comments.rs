@@ -5907,3 +5907,47 @@ fn ctrl_selected_lines_nudge_together_and_undo() {
     h.run_steps(2);
     assert_eq!(comments(&h).iter().map(|a| a.rect).collect::<Vec<_>>(), before);
 }
+
+/// Typage: with Comments and Typst annotations ticked in Edit a PDF, Select all takes the page's
+/// comments with its objects, and a drag from a comment moves them all, in one undo step.
+#[test]
+fn edit_a_pdf_selects_and_moves_comments_with_the_page_objects() {
+    let mut h = harness(|app| app.set_option("quick", "square").unwrap());
+    drag_pt(&mut h, (100.0, 20.0), (140.0, 60.0));
+    assert!(h.state_mut().execute("edit.edit_text"));
+    h.run_steps(2);
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Comments and Typst annotations").click();
+    h.run_steps(2);
+    h.get_by_label("Select all").click();
+    h.run_steps(2);
+    let before = comments(&h);
+    assert_eq!(before.len(), 1);
+    drag_pt(&mut h, (120.0, 40.0), (120.0, 70.0));
+    let after = comments(&h);
+    assert_eq!(after.len(), 1);
+    assert!((after[0].rect[1] - before[0].rect[1] - 30.0).abs() < 1.5, "the square moved up 30 pt: {:?} from {:?}", after[0].rect, before[0].rect);
+    let id = h.state().views[0].id;
+    assert!(h.state().session.get(id).unwrap().can_undo().is_some_and(|l| l.starts_with("Move object")), "one undo step");
+}
+
+/// Typage: a Typst annotation alone, selected in Edit a PDF, moves with a drag from it.
+#[test]
+fn edit_a_pdf_moves_a_typst_annotation_by_a_drag() {
+    let mut h = harness(|_| {});
+    let edit = pdfcraft_engine::Edit::AddTypstStamp { page: 0, at: [60.0, 120.0], scale: 1.0, source: "Note".into(), author: "A".into(), max_width: None, link: None };
+    assert!(h.state_mut().apply_edit(edit));
+    h.run_steps(4);
+    assert!(h.state_mut().execute("edit.edit_text"));
+    h.run_steps(2);
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Comments and Typst annotations").click();
+    h.run_steps(2);
+    h.get_by_label("Select all").click();
+    h.run_steps(2);
+    let before = comments(&h);
+    assert_eq!(before.len(), 1);
+    let r = before[0].rect;
+    let mid = ((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0);
+    drag_pt(&mut h, mid, (mid.0, mid.1 + 30.0));
+    let after = comments(&h);
+    assert!((after[0].rect[1] - r[1] - 30.0).abs() < 1.5, "the Typst annotation moved up 30 pt: {:?} from {r:?}", after[0].rect);
+}

@@ -4621,10 +4621,9 @@ review-suggestion	Replacement text	Texte de remplacement
 	Click, then press the new keys	Cliquez, puis appuyez sur les nouvelles touches
 	No background	Sans fond
 	Text and formulas alone on the page, with no frame and no colour	Texte et formules seuls sur la page, sans cadre ni couleur
-	Text and images	Texte et images
-	Text only	Texte seulement
-	Images only	Images seulement
-	Everything, lines and backgrounds included	Tout, lignes et fonds compris
+	Lines and backgrounds	Lignes et fonds
+	Comments and Typst annotations	Commentaires et annotations Typst
+	These objects could not be moved.	Ces objets n’ont pas pu être déplacés.
 	Select what the choice takes on the page shown; then drag, move with the arrows, copy or delete it	Sélectionne ce que le choix prend sur la page affichée ; ensuite, faites glisser, déplacez avec les flèches, copiez ou supprimez
 	Add Typst annotation	Ajouter une annotation Typst
 	Edit Typst annotation	Modifier une annotation Typst
@@ -4768,3 +4767,4 @@ review-suggestion	Replacement text	Texte de remplacement
 	These fields can't be edited together; select fields of the same kind.	Ces champs ne se modifient pas ensemble ; sélectionnez des champs du même type.
 	The first field selected stays in place.	Le premier champ sélectionné reste en place.
 	Enter (Shift+Enter: new line)	Entrée (Maj+Entrée : nouvelle ligne)
+	The annotation keeps its place. Move it on the page with the Select tool.	L’annotation garde sa place. Déplacez-la sur la page avec l’outil Sélection.

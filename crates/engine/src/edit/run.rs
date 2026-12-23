@@ -689,8 +689,8 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
             let width = typst_fit(source, typst_room(doc, *page, *at, *max_width), *scale)?;
             add_typst_stamp(doc, cx, *page, TypstPlace { at: *at, scale: *scale, width, link: *link }, source, author)?;
         }
-        Edit::EditTypstStamp { page, index, source, author, max_width } => {
-            edit_typst_stamp(doc, cx, *page, *index, source, author, *max_width)?;
+        Edit::EditTypstStamp { page, index, source, author, max_width, scale } => {
+            edit_typst_stamp(doc, cx, *page, *index, source, author, (*max_width, *scale))?;
         }
         Edit::WrapTypstStamp { page, index, width } => {
             wrap_typst_stamp(doc, cx, *page, *index, *width)?;
@@ -1336,9 +1336,21 @@ pub(crate) fn typst_stamp_layout(doc: &pdfcraft_cos::Document, page: usize, inde
 }
 
 /// Typage: replace a Typst annotation's code, keeping its top-left corner, its scale and the
-/// width its lines wrap to.
-fn edit_typst_stamp(doc: &mut pdfcraft_cos::Document, cx: &mut EditCtx, page: usize, index: usize, source: &str, author: &str, max_width: Option<f64>) -> Result<(), EditError> {
+/// width its lines wrap to. Typage: or at `scale`, keeping the width it takes on the page.
+fn edit_typst_stamp(
+    doc: &mut pdfcraft_cos::Document,
+    cx: &mut EditCtx,
+    page: usize,
+    index: usize,
+    source: &str,
+    author: &str,
+    (max_width, scale): (Option<f64>, Option<f64>),
+) -> Result<(), EditError> {
     let (_, mut place) = typst_stamp_layout(doc, page, index)?;
+    if let Some(s) = scale.filter(|s| s.is_finite() && *s > 0.0).map(|s| s.clamp(0.05, 20.0)) {
+        place.width = place.width.map(|w| w * place.scale / s);
+        place.scale = s;
+    }
     if place.width.is_none() {
         place.width = typst_fit(source, typst_room(doc, page, place.at, max_width), place.scale)?;
     }

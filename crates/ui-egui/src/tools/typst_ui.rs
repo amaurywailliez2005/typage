@@ -33,6 +33,21 @@ fn wrap_points(cm: f32) -> f64 {
 
 /// The width the preview wraps to, in points as Typst lays it out: the page width divided by
 /// the size the annotation will have.
+/// Typage: the size of Typst's text at scale 1, in points: the Size slider shows the scale as it.
+pub(crate) const BASE_PT: f32 = 11.0;
+pub(crate) const MIN_PT: f32 = 3.0;
+pub(crate) const MIN_SCALE: f32 = MIN_PT / BASE_PT;
+pub(crate) const MAX_SCALE: f32 = 4.0;
+
+/// Typage: the Size slider, in points of text (`pt`), half a point at a time.
+pub(crate) fn size_slider(pt: &mut f32) -> egui::Slider<'_> {
+    // Steps count from the lowest end: whole points from 3 pt, so 11 pt is one of them.
+    egui::Slider::new(pt, MIN_PT..=MAX_SCALE * BASE_PT)
+        .step_by(0.5)
+        .custom_formatter(|v, _| format!("{v:.1} pt"))
+        .custom_parser(|s| s.trim().trim_end_matches("pt").trim().replace(',', ".").parse::<f64>().ok())
+}
+
 fn preview_max_width(cm: f32, scale: f32) -> f64 {
     wrap_points(cm) / f64::from(scale.clamp(0.05, 20.0))
 }
@@ -376,7 +391,7 @@ impl TypstDraft {
             TypstTarget::New { page, at } => (page, at, f64::from(self.scale), None),
             TypstTarget::Edit { page, index } => {
                 let p = self.place?;
-                (page, p.at, p.scale, Some(index))
+                (page, p.at, f64::from(self.scale), Some(index))
             }
         };
         let (w, h) = (shown.size.0 * scale, shown.size.1 * scale);
@@ -624,7 +639,8 @@ pub(crate) fn body(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens) -> (boo
     let wrap = &mut app.typst_wrap_cm;
     let spacing = &mut app.typst_prefs.line_spacing;
     // An annotation edited keeps the width its lines wrap to, as Validate does.
-    let kept = d.place.and_then(|p| p.width).filter(|_| matches!(d.target, Some(TypstTarget::Edit { .. })));
+    // Typage: at another size it keeps the width it takes on the page.
+    let kept = d.place.and_then(|p| p.width.map(|w| w * p.scale / f64::from(d.scale.max(0.05)))).filter(|_| matches!(d.target, Some(TypstTarget::Edit { .. })));
     d.poll(ui.ctx(), Some(kept.unwrap_or_else(|| preview_max_width(*wrap, d.scale))));
     let editing = matches!(d.target, Some(TypstTarget::Edit { .. }));
     ui.label(
@@ -860,23 +876,23 @@ pub(crate) fn body(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens) -> (boo
     ui.label(egui::RichText::new(if updating { tl!("Updating the preview…") } else { " " }).small().color(t.text_muted));
     widgets::section_title(ui, tl!("Layout"));
     if editing {
-        ui.label(egui::RichText::new(tl!("The annotation keeps its place and its size. Move or resize it on the page with the Select tool.")).small().color(t.text_muted));
-    } else {
-        ui.horizontal(|ui| {
-            let l = ui.label(tl!("Size:"));
-            // Typage: each slider keeps its own id however the rows above change, so a drag stays on it.
-            let size = ui
-                .push_id("typst-size", |ui| ui.add(egui::Slider::new(&mut d.scale, 0.25..=4.0).custom_formatter(|v, _| format!("{:.0} %", v * 100.0)).custom_parser(|s| {
-                    s.trim().trim_end_matches('%').trim().parse::<f64>().ok().map(|v| v / 100.0)
-                })))
-                .inner
-                .labelled_by(l.id);
-            // The lines wrap at another width once the size changes.
-            if size.changed() {
-                d.shown_for = None;
-            }
-        });
+        ui.label(egui::RichText::new(tl!("The annotation keeps its place. Move it on the page with the Select tool.")).small().color(t.text_muted));
     }
+    // Typage: the size of the text in points, Typst's own being 11 pt; an annotation edited too.
+    ui.horizontal(|ui| {
+        let l = ui.label(tl!("Size:"));
+        let mut pt = d.scale * BASE_PT;
+        // Typage: each slider keeps its own id however the rows above change, so a drag stays on it.
+        let size = ui
+            .push_id("typst-size", |ui| ui.add(size_slider(&mut pt)))
+            .inner
+            .labelled_by(l.id);
+        // The lines wrap at another width once the size changes.
+        if size.changed() {
+            d.scale = (pt / BASE_PT).clamp(MIN_SCALE, MAX_SCALE);
+            d.shown_for = None;
+        }
+    });
     // Typage: past this width, the lines wrap rather than the drawing shrinking.
     ui.horizontal(|ui| {
         let l = ui.label(tl!("Maximum width:"));
@@ -1095,6 +1111,10 @@ impl PdfCraftApp {
         self.typst_draft.scale = self.typst_prefs.default_scale.clamp(0.25, 4.0);
         if let TypstTarget::Edit { page, index } = target {
             self.typst_draft.place = self.session.typst_layout(doc, page, index);
+            // Typage: an annotation edited starts at its own size.
+            if let Some(p) = self.typst_draft.place {
+                self.typst_draft.scale = (p.scale as f32).clamp(MIN_SCALE, MAX_SCALE);
+            }
         }
         let pane = crate::side_panels::Pane::Tools;
         let width = self.side_panels.width(pane);
@@ -1139,6 +1159,10 @@ impl PdfCraftApp {
                     if place != self.typst_draft.place {
                         if place.map(|p| p.width) != self.typst_draft.place.map(|p| p.width) {
                             self.typst_draft.shown_for = None;
+                        }
+                        // Resized on the page: the Size slider follows.
+                        if let Some(p) = place.filter(|p| self.typst_draft.place.is_none_or(|q| (q.scale - p.scale).abs() > 1e-6)) {
+                            self.typst_draft.scale = (p.scale as f32).clamp(MIN_SCALE, MAX_SCALE);
                         }
                         self.typst_draft.place = place;
                     }
@@ -1258,7 +1282,11 @@ impl PdfCraftApp {
                     None => add,
                 }
             }
-            TypstTarget::Edit { page, index } => Edit::EditTypstStamp { page, index, source: source.clone(), author, max_width },
+            TypstTarget::Edit { page, index } => {
+                // Typage: the size changed in the window, or the one it has.
+                let scale = d.place.filter(|p| (p.scale - f64::from(d.scale)).abs() > 1e-3).map(|_| f64::from(d.scale));
+                Edit::EditTypstStamp { page, index, source: source.clone(), author, max_width, scale }
+            }
         };
         self.apply_edit(edit)
     }
@@ -1424,6 +1452,19 @@ mod tests {
         app.typst_draft.code = "$e^(i pi) + 1 = 0$".into();
         assert!(app.typst_validate());
         assert_eq!(app.session.typst_source(id, 0, 0).as_deref(), Some("$e^(i pi) + 1 = 0$"));
+        // Typage: reopened, it starts at its own size; twice that draws it twice as wide.
+        let width = |app: &PdfCraftApp| {
+            let r = app.session.get(id).unwrap().info.annotations[0].rect;
+            (r[2] - r[0]).abs()
+        };
+        let before = width(&app);
+        app.views[i].comments.typst_request = Some((0, 0, false));
+        app.typst_frame_requests(i);
+        assert!((app.typst_draft.scale - app.typst_prefs.default_scale).abs() < 0.01, "its own size: {}", app.typst_draft.scale);
+        app.typst_draft.scale *= 2.0;
+        assert!(app.typst_validate());
+        assert!(width(&app) > before * 1.8, "{before} → {}", width(&app));
+        app.typst_draft.scale /= 2.0;
         // Code with errors is refused, and the window keeps it.
         app.views[i].comments.typst_request = Some((0, 0, false));
         app.typst_frame_requests(i);

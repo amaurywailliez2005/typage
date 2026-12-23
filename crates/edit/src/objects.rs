@@ -25,6 +25,9 @@ pub enum ObjectKind {
     Image,
     /// Typage: a line or filled shape the page draws (a rule, a frame, a background).
     Shape,
+    /// Typage: a comment or a Typst annotation on the page, by its place in the page's
+    /// `/Annots` (as the comment tools count them). Its pop-up and replies go with it.
+    Annotation,
 }
 
 impl ObjectKind {
@@ -34,6 +37,7 @@ impl ObjectKind {
             Self::Text => "text",
             Self::Image => "image",
             Self::Shape => "shape",
+            Self::Annotation => "annotation",
         }
     }
 }
@@ -99,6 +103,7 @@ pub fn editable_objects(doc: &Document, page: usize) -> Result<Vec<EditableObjec
     for (index, shape) in crate::images::selectable_shapes(doc, page, &excluded)? {
         objects.push(EditableObject { target: ObjectTarget { kind: ObjectKind::Shape, index }, rect: shape.rect, content_type: "shape", text: None });
     }
+    objects.extend(page_annotations(doc, page));
     if objects.len() > MAX_PAGE_OBJECTS {
         return Err(EditError::Invalid("this page has too many objects to select together".into()));
     }
@@ -106,6 +111,24 @@ pub fn editable_objects(doc: &Document, page: usize) -> Result<Vec<EditableObjec
         return Err(EditError::Invalid("an object has invalid geometry".into()));
     }
     Ok(objects)
+}
+
+/// Typage: the comments and Typst annotations of `page` that move with page objects: not the
+/// replies (they have no place of their own), nor locked ones, nor any without a usable box.
+fn page_annotations(doc: &Document, page: usize) -> Vec<EditableObject> {
+    pdfcraft_annot::summaries(doc)
+        .into_iter()
+        .filter(|s| s.page == page && !s.locked && (s.parent.is_none() || s.grouped))
+        .filter_map(|s| {
+            let rect = s.rect.map(f64::from);
+            valid_rect(rect).then(|| EditableObject {
+                target: ObjectTarget { kind: ObjectKind::Annotation, index: s.index },
+                rect,
+                content_type: "annotation",
+                text: s.contents.filter(|t| !t.is_empty()),
+            })
+        })
+        .collect()
 }
 
 /// Move selected mixed objects by a user-space vector as one atomic operation. All targets
@@ -138,6 +161,12 @@ pub fn move_objects(doc: &mut Document, page: usize, targets: &[ObjectTarget], o
     crate::text::translate_blocks(&mut work, page, &indexes(ObjectKind::Text), offset)?;
     crate::images::translate_images(&mut work, page, &indexes(ObjectKind::Image), offset)?;
     translate_added(&mut work, page, &indexes(ObjectKind::Added), offset)?;
+    // Typage: comments and Typst annotations move by their box, the drawing with it.
+    let meta = pdfcraft_annot::Meta { date: None, id: String::new() };
+    for index in indexes(ObjectKind::Annotation) {
+        pdfcraft_annot::move_annotation(&mut work, page, index, offset[0], offset[1], &meta)
+            .map_err(|e| EditError::Invalid(format!("comment {} could not be moved: {e}", index + 1)))?;
+    }
     // Placement operators add to size/depth/work budgets, and moving paragraphs can change
     // their grouping. Keep the resulting inventory usable; refuse before swapping otherwise.
     editable_objects(&work, page)?;

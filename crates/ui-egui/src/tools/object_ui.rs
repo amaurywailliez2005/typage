@@ -33,35 +33,31 @@ pub(crate) struct ObjectSelection {
     filter: ObjectFilter,
 }
 
-/// Typage: what Edit a PDF selects. Lines, frames and backgrounds only with Everything, so they
-/// don't get in the way of picking text and pictures otherwise.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum ObjectFilter {
-    #[default]
-    TextAndImages,
-    Text,
-    Images,
-    Everything,
+/// Typage: what Edit a PDF selects, each kind ticked on its own: text, pictures, the lines,
+/// frames and backgrounds the page draws, and comments with Typst annotations. Lines and comments
+/// start unticked, so they don't get in the way of picking text and pictures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ObjectFilter {
+    pub text: bool,
+    pub images: bool,
+    pub shapes: bool,
+    pub comments: bool,
+}
+
+impl Default for ObjectFilter {
+    fn default() -> Self {
+        Self { text: true, images: true, shapes: false, comments: false }
+    }
 }
 
 impl ObjectFilter {
-    /// Each choice and its name.
-    pub(crate) const CHOICES: [(Self, &'static str); 4] = [
-        (Self::TextAndImages, "Text and images"),
-        (Self::Text, "Text only"),
-        (Self::Images, "Images only"),
-        (Self::Everything, "Everything, lines and backgrounds included"),
-    ];
-
-    /// Whether `o` can be selected with this choice.
+    /// Whether `o` can be selected with what is ticked.
     pub(crate) fn keeps(self, o: &EditableObject) -> bool {
-        let shape = o.target.kind == ObjectKind::Shape;
-        let text = o.content_type == "text";
-        match self {
-            Self::TextAndImages => !shape,
-            Self::Text => text,
-            Self::Images => !text && !shape,
-            Self::Everything => true,
+        match o.target.kind {
+            ObjectKind::Shape => self.shapes,
+            ObjectKind::Annotation => self.comments,
+            _ if o.content_type == "text" => self.text,
+            _ => self.images,
         }
     }
 }
@@ -306,7 +302,10 @@ pub(crate) fn hit(view: &DocView, xf: &PageXform, info: &DocInfo, page: usize, o
     let s = &view.objects;
     if s.page == Some(page) && !s.selected.is_empty() && s.selected.iter().fold(Rect::NOTHING, |r, o| r.union(screen(xf, info, page, o))).contains(p)
     {
-        return Some(Hit::new(Owner::Objects { part: ObjectsPart::Selection }, Layer::Placed, egui::CursorIcon::Move));
+        // Typage: with comments in it, the selection lies over them (and over the Typst
+        // drawing), so a drag from a comment moves the whole selection.
+        let layer = if s.selected.iter().any(|o| o.target.kind == ObjectKind::Annotation) { Layer::Handle } else { Layer::Placed };
+        return Some(Hit::new(Owner::Objects { part: ObjectsPart::Selection }, layer, egui::CursorIcon::Move));
     }
     open.filter(|r| on_frame(r.shrink(2.0), p)).map(|_| Hit::new(Owner::Objects { part: ObjectsPart::Frame }, Layer::Handle, egui::CursorIcon::Move))
 }
@@ -315,7 +314,8 @@ pub(crate) fn hit(view: &DocView, xf: &PageXform, info: &DocInfo, page: usize, o
 /// page-sized background picture does not hide editable labels or added notes, and within each
 /// kind the last, as the single-item tools take it.
 fn object_at(xf: &PageXform, info: &DocInfo, page: usize, objects: &[EditableObject], p: Pos2) -> Option<ObjectTarget> {
-    [ObjectKind::Added, ObjectKind::Text, ObjectKind::Image, ObjectKind::Shape]
+    // Typage: comments lie over the page's content.
+    [ObjectKind::Annotation, ObjectKind::Added, ObjectKind::Text, ObjectKind::Image, ObjectKind::Shape]
         .into_iter()
         .find_map(|kind| objects.iter().rev().find(|o| o.target.kind == kind && screen(xf, info, page, o).expand(2.0).contains(p)))
         .map(|o| o.target)
@@ -636,7 +636,8 @@ pub(crate) fn move_error(error: &pdfcraft_engine::EditError) -> String {
     match detail.as_str() {
         "vertical text cannot be moved in a group" => tl!("Vertical text cannot be moved with this selection.").into(),
         "text used as a clipping path cannot be moved in a group" => tl!("Text used as a clipping path cannot be moved with this selection.").into(),
-        _ => tl!("These objects could not be moved. Select them again and try a smaller move.").into(),
+        // Typage: the reason, so a refusal can be understood and reported.
+        _ => format!("{} ({detail})", tl!("These objects could not be moved.")),
     }
 }
 

@@ -13,27 +13,21 @@ const EDIT_CONTENT_SHOWN: usize = 5;
 /// Other options: the tools Acrobat's Edit panel links to.
 const EDIT_OTHER_TOOLS: [&str; 3] = ["combine", "redact", "form"];
 
-/// Typage: what Edit a PDF selects (text only, images only, or everything, lines and
-/// backgrounds included), and Select all on the page shown, with that choice.
+/// Typage: what Edit a PDF selects, each kind ticked on its own (text, images, lines and
+/// backgrounds, comments and Typst annotations), and Select all on the page shown, with that choice.
 fn select_section(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
-    use crate::tools::object_ui::ObjectFilter;
     let Some((i, id)) = app.active_ids() else { return };
     let current = app.views[i].objects.filter();
     let mut chosen = current;
     let mut all = false;
+    ui.label(tl!("Select:"));
     ui.horizontal_wrapped(|ui| {
-        let l = ui.label(tl!("Select:"));
-        let name = ObjectFilter::CHOICES.iter().find(|(f, _)| *f == current).map_or("", |(_, n)| n);
-        craft_ui::ComboBox::from_id_salt("edit-select-filter")
-            .selected_text(tl!(name))
-            .width(190.0)
-            .show_ui(ui, |ui| {
-                for (filter, label) in ObjectFilter::CHOICES {
-                    ui.selectable_value(&mut chosen, filter, tl!(label));
-                }
-            })
-            .response
-            .labelled_by(l.id);
+        ui.checkbox(&mut chosen.text, tl!("Text"));
+        ui.checkbox(&mut chosen.images, tl!("Images"));
+        ui.checkbox(&mut chosen.shapes, tl!("Lines and backgrounds"));
+        ui.checkbox(&mut chosen.comments, tl!("Comments and Typst annotations"));
+    });
+    ui.horizontal_wrapped(|ui| {
         let can = app.session.get(id).is_some_and(pdfcraft_engine::Document::allows_modification);
         all = ui
             .add_enabled(can, egui::Button::new(tl!("Select all")))

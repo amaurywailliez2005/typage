@@ -152,6 +152,8 @@ fn delete_one(page: usize, t: ObjectTarget) -> Edit {
         ObjectKind::Added => Edit::DeleteContent { page, index: t.index },
         // Typage: shapes have no edit of their own; [`delete`] removes them.
         ObjectKind::Shape => Edit::DeleteObjects { page, objects: vec![t] },
+        // Typage: with its pop-up and replies, as the comment tools delete it.
+        ObjectKind::Annotation => Edit::DeleteAnnotation { page, index: t.index },
     }
 }
 

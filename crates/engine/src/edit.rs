@@ -202,13 +202,15 @@ pub enum Edit {
     /// Typage: new code for the Typst annotation at `index` on `page`. The new drawing keeps the
     /// old one's top-left corner and scale; it takes the last place in the page's `/Annots`.
     /// It keeps the width its lines wrap to; when it has none, `max_width` applies as for
-    /// [`Edit::AddTypstStamp`].
+    /// [`Edit::AddTypstStamp`]. Typage: `scale`, when given, draws it at that scale instead; it
+    /// keeps the width it takes on the page, so its lines wrap again.
     EditTypstStamp {
         page: usize,
         index: usize,
         source: String,
         author: String,
         max_width: Option<f64>,
+        scale: Option<f64>,
     },
     /// Typage: lay the Typst annotation at `index` on `page` out again `width` user-space units
     /// wide: its text keeps its size and its lines wrap to the new width; its height follows, and

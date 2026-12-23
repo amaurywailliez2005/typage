@@ -271,3 +271,41 @@ fn a_page_s_own_shapes_are_listed_moved_and_deleted() {
     let copy = copy_objects(&doc, 0, &[red.target]).unwrap();
     assert!(String::from_utf8_lossy(&copy.content).contains("re"), "the box's path is in the copy");
 }
+
+/// Typage: a comment is listed with the page's objects, moves with them by the same vector,
+/// and is left out of a copy, which takes only what the page draws.
+#[test]
+fn a_comment_moves_with_the_page_objects() {
+    let doc = pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".into(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 300 300] >>".into(),
+        "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [6 0 R] >>".into(),
+        stream("BT /F1 24 Tf 20 200 Td (Title) Tj ET"),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".into(),
+        "<< /Type /Annot /Subtype /FreeText /Rect [150 50 250 80] /Contents (Note) /DA (/Helv 12 Tf 0 g) >>".into(),
+    ]);
+    let before = editable_objects(&doc, 0).unwrap();
+    let note = before.iter().find(|o| o.target.kind == ObjectKind::Annotation).expect("the comment is listed").clone();
+    let title = before.iter().find(|o| o.target.kind == ObjectKind::Text).expect("the paragraph is listed").clone();
+    let mut work = doc.clone();
+    move_objects(&mut work, 0, &[note.target, title.target], [10.0, -5.0]).unwrap();
+    let after = editable_objects(&work, 0).unwrap();
+    let moved = |o: &EditableObject| after.iter().find(|a| a.target.kind == o.target.kind).unwrap().rect;
+    for o in [&note, &title] {
+        let r = moved(o);
+        assert!((r[0] - o.rect[0] - 10.0).abs() < 0.01 && (r[1] - o.rect[1] + 5.0).abs() < 0.01, "{:?} moved by the vector: {:?} -> {r:?}", o.target.kind, o.rect);
+    }
+    assert!(copy_objects(&doc, 0, &[note.target, title.target]).is_err(), "a copy of page objects leaves comments to the comment tools");
+}
+
+/// Typage: a heading wrapped in marked content with its real text (\`/Span << /ActualText … >>
+/// BDC\` … \`EMC\`, as word processors write it) moves like any other paragraph.
+#[test]
+fn a_heading_in_marked_content_moves() {
+    let doc = two_pages("/Span << /ActualText (Title) >> BDC BT /F1 24 Tf 20 200 Td (Title) Tj ET EMC BT /F1 12 Tf 20 100 Td (Body) Tj ET", "");
+    let title = editable_objects(&doc, 0).unwrap().into_iter().find(|o| o.text.as_deref() == Some("Title")).expect("the heading is listed");
+    let mut work = doc.clone();
+    move_objects(&mut work, 0, &[title.target], [10.0, -5.0]).unwrap();
+    let moved = editable_objects(&work, 0).unwrap().into_iter().find(|o| o.text.as_deref() == Some("Title")).unwrap();
+    assert!((moved.rect[0] - title.rect[0] - 10.0).abs() < 0.01 && (moved.rect[1] - title.rect[1] + 5.0).abs() < 0.01, "{:?} -> {:?}", title.rect, moved.rect);
+}

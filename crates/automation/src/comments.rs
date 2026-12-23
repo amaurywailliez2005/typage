@@ -969,7 +969,7 @@ impl Automation {
         let (page, index) = self.comment_target(a)?;
         let source = a.str("code")?.to_owned();
         let author = a.opt_str("author")?.unwrap_or(DEFAULT_AUTHOR).to_string();
-        self.apply(a, Edit::EditTypstStamp { page, index, source, author, max_width: None })
+        self.apply(a, Edit::EditTypstStamp { page, index, source, author, max_width: None, scale: None })
     }
 
     /// `typst_wrap`: lay a Typst annotation out `width` points wide; its text keeps its size and wraps.

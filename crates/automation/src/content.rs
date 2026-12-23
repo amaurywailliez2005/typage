@@ -372,8 +372,15 @@ impl Automation {
             // Typage: lines, frames and backgrounds only when asked, as in Edit a PDF's
             // "Everything" selection.
             let shapes = a.opt_bool("with_shapes")?.unwrap_or(false);
-            let all: Vec<_> =
-                doc.editable_objects(page).map_err(failed)?.into_iter().map(|o| o.target).filter(|t| shapes || t.kind != ObjectKind::Shape).collect();
+            // Typage: comments and Typst annotations too only when asked.
+            let comments = a.opt_bool("with_comments")?.unwrap_or(false);
+            let all: Vec<_> = doc
+                .editable_objects(page)
+                .map_err(failed)?
+                .into_iter()
+                .map(|o| o.target)
+                .filter(|t| (shapes || t.kind != ObjectKind::Shape) && (comments || t.kind != ObjectKind::Annotation))
+                .collect();
             if all.is_empty() || all.len() > MAX_MOVE_OBJECTS {
                 return Err(failed(format!("page {} has {} objects; select 1–1000", page + 1, all.len())));
             }
@@ -395,7 +402,8 @@ impl Automation {
                 Some("text") => ObjectKind::Text,
                 Some("image") => ObjectKind::Image,
                 Some("shape") => ObjectKind::Shape,
-                _ => return Err(bad("object kind must be added, text, image or shape (see object_list)")),
+                Some("annotation") => ObjectKind::Annotation,
+                _ => return Err(bad("object kind must be added, text, image, shape or annotation (see object_list)")),
             };
             let index = row
                 .get("index")

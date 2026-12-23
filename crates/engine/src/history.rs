@@ -89,6 +89,11 @@ pub(crate) fn scope_of(edit: &Edit) -> Scope {
         | Edit::SetFieldImage { .. }
         | Edit::SetFieldImageTarget { .. }
         | Edit::ApplyScriptChanges { .. } => Scope::Form,
+        // Typage: comments and Typst annotations moved or deleted with page objects change the
+        // comment list too.
+        Edit::MoveObjects { objects, .. } | Edit::DeleteObjects { objects, .. } if objects.iter().any(|o| o.kind == crate::ObjectKind::Annotation) => {
+            Scope::Full
+        }
         // Page content, resources and added content/marks only: the page tree, annotations,
         // fields, links and document metadata are untouched (see `refresh_content`).
         Edit::MoveObjects { .. }

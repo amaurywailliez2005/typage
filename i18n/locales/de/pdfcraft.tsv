@@ -4037,10 +4037,9 @@ document scrollbar width	Wide	Breit
 	Click, then press the new keys	Klicken und dann die neuen Tasten drücken
 	No background	Ohne Hintergrund
 	Text and formulas alone on the page, with no frame and no colour	Text und Formeln allein auf der Seite, ohne Rahmen und ohne Farbe
-	Text and images	Text und Bilder
-	Text only	Nur Text
-	Images only	Nur Bilder
-	Everything, lines and backgrounds included	Alles, auch Linien und Hintergründe
+	Lines and backgrounds	Linien und Hintergründe
+	Comments and Typst annotations	Kommentare und Typst-Anmerkungen
+	These objects could not be moved.	Diese Objekte konnten nicht verschoben werden.
 	Select what the choice takes on the page shown; then drag, move with the arrows, copy or delete it	Wählt aus, was die Auswahl auf der angezeigten Seite erfasst; danach ziehen, mit den Pfeiltasten verschieben, kopieren oder löschen
 	Add Typst annotation	Typst-Anmerkung hinzufügen
 	Edit Typst annotation	Typst-Anmerkung bearbeiten
@@ -4184,3 +4183,4 @@ document scrollbar width	Wide	Breit
 	These fields can't be edited together; select fields of the same kind.	Diese Felder lassen sich nicht zusammen bearbeiten; wählen Sie Felder derselben Art aus.
 	The first field selected stays in place.	Das zuerst ausgewählte Feld bleibt an seinem Platz.
 	Enter (Shift+Enter: new line)	Eingabe (Umschalt+Eingabe: neue Zeile)
+	The annotation keeps its place. Move it on the page with the Select tool.	Die Anmerkung behält ihren Platz. Verschieben Sie sie auf der Seite mit dem Auswahlwerkzeug.

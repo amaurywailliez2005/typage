@@ -1463,7 +1463,39 @@ pub(crate) fn translate_blocks(doc: &mut Document, page: usize, indexes: &[usize
     // Keep full precision: a tiny rounded text-space change can be magnified by a CTM,
     // and restoring rise/spacing must not alter following unselected text.
     let n = Object::Real;
-    for s in shown.into_iter().filter(|s| selected.contains(&s.op)) {
+    let is_show = |o: &Op| ["Tj", "TJ", "'", "\""].iter().any(|name| o.is(name));
+    // Typage: a heading a word processor wrapped whole in marked content with its real text
+    // (`/Span << /ActualText … >> BDC BT … ET EMC`) moves as one piece, by a `cm` around it: a
+    // spacing `TJ` inside the span would count in the box its real text is read with.
+    let mut wrapped = std::collections::BTreeSet::new();
+    let mut open = Vec::new();
+    for (i, o) in ops.iter().enumerate() {
+        if o.is("BDC") || o.is("BMC") {
+            open.push(i);
+        } else if o.is("EMC")
+            && let Some(b) = open.pop()
+            && selected.contains(&b)
+            && selected.contains(&i)
+            && ops.get(b + 1).is_some_and(|o| o.is("BT"))
+            && i > b + 1
+            && ops.get(i - 1).is_some_and(|o| o.is("ET"))
+            && (b..i).all(|k| ops.get(k).is_none_or(|o| !is_show(o) || selected.contains(&k)))
+            && let Some(ctm) = shown.iter().find(|s| (b..i).contains(&s.op)).map(|s| s.state.ctm)
+            && let Some(inverse) = ctm.invert()
+        {
+            let [a, b2, c, d, _, _] = inverse.0;
+            let (dx, dy) = (a * offset[0] + c * offset[1], b2 * offset[0] + d * offset[1]);
+            if ![dx, dy].iter().all(|v| v.is_finite() && v.abs() <= 1e12) {
+                return Err(EditError::Invalid("the paragraph move is too large".into()));
+            }
+            let (Some(start), Some(end)) = (ops.get(b), ops.get(i)) else { continue };
+            let cm = Op::new("cm", vec![n(1.0), n(0.0), n(0.0), n(1.0), n(dx), n(dy)]);
+            patches.insert(b, vec![Op::new("q", vec![]), cm, start.clone()]);
+            patches.insert(i, vec![end.clone(), Op::new("Q", vec![])]);
+            wrapped.extend(b..=i);
+        }
+    }
+    for s in shown.into_iter().filter(|s| selected.contains(&s.op) && !wrapped.contains(&s.op)) {
         if !(0..=3).contains(&s.state.render_mode) {
             return Err(EditError::Invalid("text used as a clipping path cannot be moved in a group".into()));
         }
@@ -1523,7 +1555,10 @@ pub(crate) fn translate_blocks(doc: &mut Document, page: usize, indexes: &[usize
         }
         patches.insert(s.op, replacement);
     }
-    if patches.len() != selected.len() {
+    // Typage: a paragraph's lines also list the marked-content operators around its text: they
+    // show nothing, so they stay (or carry the `cm` above); every operator that shows text moved.
+    let shows = selected.iter().filter(|i| !wrapped.contains(*i) && ops.get(**i).is_some_and(is_show)).count();
+    if patches.len() != shows + selected.iter().filter(|i| wrapped.contains(*i) && patches.contains_key(*i)).count() {
         return Err(EditError::Invalid("a selected text operation cannot be moved".into()));
     }
     let data = splice(&pieces, &ops, |i| patches.remove(&i).map_or((Vec::new(), true), |v| (v, false)));

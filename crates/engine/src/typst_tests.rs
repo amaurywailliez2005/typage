@@ -83,12 +83,26 @@ fn a_typst_annotation_is_a_stamp_any_reader_draws_and_keeps_its_code() {
     assert_eq!(again.get(id2).unwrap().info.annotations.len(), 1);
 }
 
+/// Typage: the size chosen when the code is edited draws it larger, from the same corner.
+#[test]
+fn editing_the_code_at_another_size_draws_it_larger_from_its_corner() {
+    let (mut s, id) = session_with(1);
+    add(&mut s, id, 0, [40.0, 200.0], 1.0, "$x + y$");
+    let before = s.get(id).unwrap().info.annotations[0].rect;
+    s.apply(id, Edit::EditTypstStamp { page: 0, index: 0, source: "$x + y$".into(), author: "Test".into(), max_width: None, scale: Some(2.0) }).unwrap();
+    let after = s.get(id).unwrap().info.annotations[0].rect;
+    let w = |r: [f32; 4]| ((r[2] - r[0]).abs(), (r[3] - r[1]).abs());
+    assert!(w(after).0 > w(before).0 * 1.8 && w(after).1 > w(before).1 * 1.8, "{before:?} → {after:?}");
+    assert!((before[0].min(before[2]) - after[0].min(after[2])).abs() < 0.5, "same left edge");
+    assert!((before[1].max(before[3]) - after[1].max(after[3])).abs() < 0.5, "same top edge");
+}
+
 #[test]
 fn editing_the_code_keeps_the_corner_and_the_scale() {
     let (mut s, id) = session_with(1);
     add(&mut s, id, 0, [40.0, 200.0], 2.0, "$x$");
     let before = s.get(id).unwrap().info.annotations[0].rect;
-    s.apply(id, Edit::EditTypstStamp { page: 0, index: 0, source: "$x + y + z + w$".into(), author: "Test".into(), max_width: None }).unwrap();
+    s.apply(id, Edit::EditTypstStamp { page: 0, index: 0, source: "$x + y + z + w$".into(), author: "Test".into(), max_width: None, scale: None }).unwrap();
     let doc = s.get(id).unwrap();
     assert_eq!(doc.info.annotations.len(), 1, "replaced, not added");
     let after = doc.info.annotations[0].rect;
@@ -114,7 +128,7 @@ fn code_with_errors_changes_nothing() {
     assert!(err.is_err());
     assert!(s.get(id).unwrap().info.annotations.is_empty());
     add(&mut s, id, 0, [10.0, 100.0], 1.0, FORMULA);
-    let err = s.apply(id, Edit::EditTypstStamp { page: 0, index: 0, source: "#nexistepas[]".into(), author: "T".into(), max_width: None });
+    let err = s.apply(id, Edit::EditTypstStamp { page: 0, index: 0, source: "#nexistepas[]".into(), author: "T".into(), max_width: None, scale: None });
     assert!(err.is_err());
     assert_eq!(s.typst_source(id, 0, 0).as_deref(), Some(FORMULA));
 }
@@ -131,7 +145,7 @@ fn other_annotations_survive_typst_annotations_and_saves() {
     add(&mut s2, id2, 0, [100.0, 280.0], 1.0, FORMULA);
     add(&mut s2, id2, 0, [100.0, 150.0], 1.0, "#info-box[Deux]");
     // Editing the first Typst annotation leaves the square and the other one alone.
-    s2.apply(id2, Edit::EditTypstStamp { page: 0, index: 1, source: "$a^2 + b^2 = c^2$".into(), author: "Test".into(), max_width: None }).unwrap();
+    s2.apply(id2, Edit::EditTypstStamp { page: 0, index: 1, source: "$a^2 + b^2 = c^2$".into(), author: "Test".into(), max_width: None, scale: None }).unwrap();
     let saved = s2.save_bytes(id2).unwrap();
     let (doc, annots) = lopdf_annots(&saved, 0);
     assert_eq!(annots.len(), 3, "the square and two Typst annotations");
@@ -151,7 +165,7 @@ fn a_comment_that_is_not_typst_cannot_be_edited_as_typst() {
     let style = Style::default_for(&shape);
     s.apply(id, Edit::AddAnnotation(NewAnnotation { page: 0, style, shape, contents: "x".into(), author: "T".into() })).unwrap();
     assert_eq!(s.typst_source(id, 0, 0), None);
-    assert!(s.apply(id, Edit::EditTypstStamp { page: 0, index: 0, source: FORMULA.into(), author: "T".into(), max_width: None }).is_err());
+    assert!(s.apply(id, Edit::EditTypstStamp { page: 0, index: 0, source: FORMULA.into(), author: "T".into(), max_width: None, scale: None }).is_err());
 }
 
 /// Made narrower from a side, a Typst annotation's text keeps its size and wraps: it gets taller,
@@ -177,7 +191,7 @@ fn a_narrower_typst_annotation_wraps_its_text() {
     assert_eq!(s.typst_source(id, 0, 0).as_deref(), Some(words), "the same code");
 
     // New code keeps the width it wraps to.
-    s.apply(id, Edit::EditTypstStamp { page: 0, index: 0, source: format!("{words} {words}"), author: "Test".into(), max_width: None }).unwrap();
+    s.apply(id, Edit::EditTypstStamp { page: 0, index: 0, source: format!("{words} {words}"), author: "Test".into(), max_width: None, scale: None }).unwrap();
     let edited = s.get(id).unwrap().info.annotations[0].rect;
     assert!((width(edited) - width(after)).abs() < 1.0, "{after:?} {edited:?}");
     assert!(height(edited) > height(after), "more text, more lines: {after:?} {edited:?}");
@@ -211,7 +225,7 @@ fn a_long_text_wraps_to_the_widest_allowed() {
     let wrapped = rect(&s, 3);
     assert!(width(wrapped) <= max + 0.5, "no wider than allowed: {max} {wrapped:?}");
     assert!(height(wrapped) > height(free) * 2.0, "its lines wrap instead of shrinking: {free:?} {wrapped:?}");
-    s.apply(id, Edit::EditTypstStamp { page: 0, index: 2, source: words.into(), author: "T".into(), max_width: Some(max) }).unwrap();
+    s.apply(id, Edit::EditTypstStamp { page: 0, index: 2, source: words.into(), author: "T".into(), max_width: Some(max), scale: None }).unwrap();
     // The edited annotation takes the last place.
     let edited = rect(&s, 3);
     assert!(width(edited) <= max + 0.5, "editing applies it too: {edited:?}");
@@ -238,7 +252,7 @@ fn a_linked_annotation_keeps_its_passage_when_its_code_changes() {
     s.apply(id, Edit::AddTypstStamp { page: 0, at: [300.0, 700.0], scale: 1.0, source: FORMULA.into(), author: "T".into(), max_width: None, link: Some(passage) }).unwrap();
     let note = s.typst_notes(id).pop().expect("the annotation");
     assert_eq!(note.link, Some(passage));
-    s.apply(id, Edit::EditTypstStamp { page: 0, index: note.index, source: "#info-box[Autre]".into(), author: "T".into(), max_width: None }).unwrap();
+    s.apply(id, Edit::EditTypstStamp { page: 0, index: note.index, source: "#info-box[Autre]".into(), author: "T".into(), max_width: None, scale: None }).unwrap();
     let note = s.typst_notes(id).pop().expect("the annotation");
     assert_eq!((note.source.as_str(), note.link), ("#info-box[Autre]", Some(passage)));
 }
@@ -275,7 +289,7 @@ fn a_typst_annotation_reads_upright_on_a_turned_page() {
         assert!((before.at[0] - at[0]).abs() < 0.5 && (before.at[1] - at[1]).abs() < 0.5, "{degrees}°: {before:?}");
         assert!((before.scale - 1.0).abs() < 0.01, "{degrees}°: {before:?}");
         let src = "$ a + b + c + d + e + f + g = 43 $".to_owned();
-        s.apply(id, Edit::EditTypstStamp { page: 0, index: 0, source: src, author: "Test".into(), max_width: None }).expect("edits");
+        s.apply(id, Edit::EditTypstStamp { page: 0, index: 0, source: src, author: "Test".into(), max_width: None, scale: None }).expect("edits");
         let after = s.typst_layout(id, 0, 0).unwrap();
         assert!((after.at[0] - before.at[0]).abs() < 0.5 && (after.at[1] - before.at[1]).abs() < 0.5 && (after.scale - before.scale).abs() < 0.01, "{degrees}°: {before:?} → {after:?}");
     }
