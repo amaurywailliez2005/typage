@@ -878,7 +878,13 @@ fn touch_drag_moves_a_comment_and_leaves_no_gesture_behind() {
     let mut h = open(comment_on_text_pdf(), "150", false);
     let k = page(&h).width() / 300.0;
     let before = square(&h);
-    // A finger drags the rectangle 30 pt right, from a blank spot inside it.
+    // A finger drags the rectangle 30 pt right, from a blank spot inside it. Typage: a tap selects
+    // it first; a drag from one that isn't selected scrolls the pages.
+    let from = at(&h, 120.0, 315.0);
+    touch_drag(&mut h, from, from + egui::vec2(30.0 * k, 0.0));
+    assert_eq!(square(&h), before, "not selected, it stays");
+    let from = at(&h, 120.0, 315.0);
+    touch_tap(&mut h, from);
     let from = at(&h, 120.0, 315.0);
     touch_drag(&mut h, from, from + egui::vec2(30.0 * k, 0.0));
     let after_touch = square(&h);

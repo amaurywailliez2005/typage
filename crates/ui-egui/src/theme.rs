@@ -232,6 +232,8 @@ pub const SYSTEM_SINHALA_FALLBACK: &str = "system-sinhala-fallback";
 pub const SYSTEM_TAMIL_FALLBACK: &str = "system-tamil-fallback";
 /// The name of the installed Hebrew face [`installed_font_definitions`] may add.
 pub const SYSTEM_HEBREW_FALLBACK: &str = "system-hebrew-fallback";
+/// Typage: the name of the installed Japanese face (kana) [`installed_font_definitions`] may add.
+pub const SYSTEM_JAPANESE_FALLBACK: &str = "system-japanese-fallback";
 /// The name of the installed Hangul (Korean) face [`installed_font_definitions`] may add.
 pub const SYSTEM_HANGUL_FALLBACK: &str = "system-hangul-fallback";
 
@@ -285,6 +287,8 @@ pub fn installed_font_definitions(cjk: CjkPreference) -> FontDefinitions {
             (SYSTEM_SINHALA_FALLBACK, crate::system_fonts::sinhala_fallback()),
             (SYSTEM_TAMIL_FALLBACK, crate::system_fonts::tamil_fallback()),
             (SYSTEM_HEBREW_FALLBACK, crate::system_fonts::hebrew_fallback()),
+            // Before the Korean face, which has kanji and no kana: a line stays in one face.
+            (SYSTEM_JAPANESE_FALLBACK, crate::system_fonts::japanese_fallback()),
             (SYSTEM_HANGUL_FALLBACK, crate::system_fonts::hangul_fallback()),
         ] {
             let Some(data) = data else { continue };

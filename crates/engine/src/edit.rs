@@ -553,6 +553,12 @@ pub enum Edit {
         objects: Vec<ObjectTarget>,
         offset: [f64; 2],
     },
+    /// Typage: [`Edit::MoveObjects`], each object by its own offset: objects lined up or spaced
+    /// out together, as one step.
+    PlaceObjects {
+        page: usize,
+        moves: Vec<(ObjectTarget, [f64; 2])>,
+    },
     /// Delete mixed existing and added objects together (references from one inventory of
     /// `page`), as one step: what Delete and Cut do to objects selected together.
     DeleteObjects {

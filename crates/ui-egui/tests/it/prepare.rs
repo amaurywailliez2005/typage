@@ -128,6 +128,12 @@ fn shift_selected_small_widgets_have_blue_tags_and_visible_outlines() {
     );
 }
 
+/// The control labelled `label` of what is in front: Typage's side panel, behind a dialog or a menu,
+/// has the same ones.
+fn front<'a>(h: &'a Harness<'static, PdfCraftApp>, label: &'a str) -> egui_kittest::Node<'a> {
+    h.get_all_by_label(label).last().unwrap()
+}
+
 #[test]
 fn placing_moving_editing_and_deleting_a_field() {
     let mut h = harness();
@@ -155,7 +161,7 @@ fn placing_moving_editing_and_deleting_a_field() {
     // Field Properties: rename and make it required (one undo step).
     h.state_mut().execute("form.field.properties");
     h.run_steps(2);
-    h.get_by_label("Text Field Properties");
+    front(&h, "Text Field Properties");
     {
         let d = h.state_mut().field_props.as_mut().expect("open");
         d.name = "email".into();
@@ -1221,9 +1227,9 @@ fn aligning_from_the_menu_is_undone_with_the_key() {
     h.event(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Secondary, pressed: true, modifiers: Default::default() });
     h.event(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Secondary, pressed: false, modifiers: Default::default() });
     h.run_steps(3);
-    h.get_by_label("Align").hover();
+    front(&h, "Align").hover();
     h.run_steps(3);
-    h.get_by_label("Left").click();
+    front(&h, "Left").click();
     h.run_steps(3);
     let aligned = rects(&h);
     assert_ne!(aligned, before, "aligned");

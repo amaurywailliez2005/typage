@@ -646,3 +646,43 @@ fn a_picture_for_a_native_edit_paste_with_a_context_menu_open_lands_on_the_page(
     assert_ne!(can_undo(&h, 0), before, "the picture was dropped");
     assert_eq!(can_undo(&h, 0).as_deref(), Some("Add image"), "the picture landed on the page");
 }
+
+fn left_of(h: &Harness<'static, PdfCraftApp>, text: &str) -> f64 {
+    objects(h).iter().find(|o| o.text.as_deref() == Some(text)).unwrap().rect[0]
+}
+
+/// Typage: text dragged to almost under other content catches on its edge; with the alignment
+/// guides off it goes exactly where it is dropped.
+#[test]
+fn a_dragged_paragraph_catches_on_the_edge_of_what_is_around_it() {
+    for guides in [true, false] {
+        let mut h = harness();
+        h.state_mut().magnet = guides;
+        let p = at(&h, 260.0, 406.0);
+        click(&mut h, p, Modifiers::SHIFT);
+        h.get_by_label("1 object selected");
+        let (note, own) = (left_of(&h, "Added note"), left_of(&h, "Keep here"));
+        // Two points short of the note's left edge.
+        let to = at(&h, 260.0 + (note + 2.0 - own) as f32, 440.0);
+        drag(&mut h, p, to);
+        let off = left_of(&h, "Keep here") - note;
+        assert!((off - if guides { 0.0 } else { 2.0 }).abs() < 0.05, "guides {guides}: {off} off");
+    }
+}
+
+/// Typage: the panel lines the selected objects up in one undo step, and they stay selected.
+#[test]
+fn selected_objects_line_up_from_the_panel() {
+    let mut h = harness();
+    marquee(&mut h);
+    let before = objects(&h);
+    h.get_by_label("Left").click();
+    h.run_steps(4);
+    h.get_by_label("3 objects selected");
+    let lefts: Vec<f64> = objects(&h).iter().filter(|o| o.text.as_deref() != Some("Keep here")).map(|o| o.rect[0]).collect();
+    assert!(lefts.iter().all(|x| (x - lefts[0]).abs() < 0.01), "{lefts:?}");
+    assert_eq!(can_undo(&h, 0).as_deref(), Some("Line up objects"));
+    h.state_mut().execute("edit.undo");
+    h.run_steps(4);
+    assert_eq!(objects(&h), before);
+}

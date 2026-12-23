@@ -3,7 +3,7 @@ use std::sync::Arc;
 use pdfcraft_cos::{Document, SaveOptions, write_incremental};
 
 use super::*;
-use crate::{delete_shapes, move_objects};
+use crate::{delete_shapes, move_objects, place_objects};
 
 /// A document of `objs` (object 1 the catalog), numbered in order.
 fn pdf(objs: &[String]) -> Document {
@@ -336,5 +336,37 @@ fn moving_again_does_not_grow_the_page() {
     assert_eq!(size(&work), once);
     for (a, b) in editable_objects(&doc, 0).unwrap().iter().zip(editable_objects(&work, 0).unwrap()) {
         assert!((b.rect[0] - a.rect[0] - 40.0).abs() < 0.01 && (b.rect[1] - a.rect[1] + 30.0).abs() < 0.01, "{:?} -> {:?}", a.rect, b.rect);
+    }
+}
+
+/// Typage: objects of every kind, each moved by its own vector in one change (lined up, spaced
+/// out), go where they are sent; the others stay.
+#[test]
+fn objects_move_each_by_its_own_vector() {
+    let doc = pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".into(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 300 300] >>".into(),
+        "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /Fig 7 0 R >> >> /Annots [6 0 R] >>".into(),
+        stream("1 0 0 rg 200 200 40 40 re f q 1 0 0 1 10 10 cm /Fig Do Q 0 g BT /F1 24 Tf 20 250 Td (Title) Tj ET BT /F1 12 Tf 20 150 Td (Body) Tj ET BT /F1 12 Tf 20 100 Td (Stays) Tj ET"),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".into(),
+        "<< /Type /Annot /Subtype /FreeText /Rect [150 50 250 80] /Contents (Note) /DA (/Helv 12 Tf 0 g) >>".into(),
+        "<< /Type /XObject /Subtype /Form /BBox [0 0 30 20] /Length 24 >>\nstream\n0 0 1 rg 0 0 30 20 re f \nendstream".into(),
+    ]);
+    let before = editable_objects(&doc, 0).unwrap();
+    let moves: Vec<_> = before
+        .iter()
+        .filter(|o| o.text.as_deref() != Some("Stays"))
+        .enumerate()
+        .map(|(i, o)| (o.target, [3.0 + i as f64, -2.0 * (i as f64 + 1.0)]))
+        .collect();
+    let kinds: BTreeSet<_> = moves.iter().map(|(t, _)| t.kind).collect();
+    assert!(kinds.len() >= 4, "text, image, shape and comment: {before:?}");
+    let mut work = doc.clone();
+    place_objects(&mut work, 0, &moves).unwrap();
+    let after = editable_objects(&work, 0).unwrap();
+    for o in &before {
+        let by = moves.iter().find(|(t, _)| *t == o.target).map_or([0.0, 0.0], |(_, by)| *by);
+        let now = after.iter().find(|a| a.target.kind == o.target.kind && a.text == o.text).unwrap();
+        assert!((now.rect[0] - o.rect[0] - by[0]).abs() < 0.01 && (now.rect[1] - o.rect[1] - by[1]).abs() < 0.01, "{o:?} by {by:?} -> {now:?}");
     }
 }

@@ -164,13 +164,14 @@ fn edges_are_primary_finite_in_order_and_capped() {
 }
 
 /// The page modules: the per-page chain in `canvas::document_area` and what it calls.
-const PAGE_MODULES: [&str; 40] = [
+const PAGE_MODULES: [&str; 41] = [
     "canvas.rs",
     "canvas/page_input.rs",
     "canvas/area.rs",
     "canvas/bars.rs",
     "canvas/cache.rs",
     "canvas/find.rs",
+    "canvas/magnet.rs",
     "canvas/navigation.rs",
     "canvas/organize.rs",
     "canvas/selection.rs",

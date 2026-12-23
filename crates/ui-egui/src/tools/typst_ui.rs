@@ -526,6 +526,12 @@ pub(crate) fn live_hit(
         .then(|| crate::page_router::Hit::new(crate::page_router::Owner::TypstLive, Layer::Placed, egui::CursorIcon::Grab))
 }
 
+/// The editor's drawing being dragged: its page and where it was before the drag, on screen.
+pub(crate) fn live_moving(view: &DocView, info: &pdfcraft_render::DocInfo) -> Option<(usize, egui::Rect)> {
+    let page = view.comments.typst_drag.filter(|d| !d.done)?.page;
+    Some((page, live_rect(view, &view.page_xform(page)?, info, page)?))
+}
+
 /// The distance `by` (on screen), cut so that `r` moved by it stays on the page.
 fn kept_on_page(by: egui::Vec2, r: egui::Rect, page: egui::Rect) -> egui::Vec2 {
     by.clamp((page.min - r.min).min(egui::Vec2::ZERO), (page.max - r.max).max(egui::Vec2::ZERO))
@@ -1170,6 +1176,7 @@ impl PdfCraftApp {
                 view.comments.typst_generation = Some(generation);
             }
             view.comments.typst_links_shown = self.typst_prefs.show_links;
+            view.magnet.off = !self.magnet;
             let turns: Vec<i64> = doc.info.pages.iter().map(|p| i64::from(p.rotation)).collect();
             view.comments.typst_live = self.typst_draft.live(id, |page| turns.get(page).copied().unwrap_or(0));
         }

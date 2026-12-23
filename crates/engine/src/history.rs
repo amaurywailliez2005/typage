@@ -94,9 +94,11 @@ pub(crate) fn scope_of(edit: &Edit) -> Scope {
         Edit::MoveObjects { objects, .. } | Edit::DeleteObjects { objects, .. } if objects.iter().any(|o| o.kind == crate::ObjectKind::Annotation) => {
             Scope::Full
         }
+        Edit::PlaceObjects { moves, .. } if moves.iter().any(|(o, _)| o.kind == crate::ObjectKind::Annotation) => Scope::Full,
         // Page content, resources and added content/marks only: the page tree, annotations,
         // fields, links and document metadata are untouched (see `refresh_content`).
         Edit::MoveObjects { .. }
+        | Edit::PlaceObjects { .. }
         | Edit::DeleteObjects { .. }
         | Edit::EditTextLine { .. }
         | Edit::EditTextBlock { .. }
@@ -158,6 +160,8 @@ pub(crate) struct Editor {
     pub(crate) field_appearances: pdfcraft_forms::FieldAppearanceCache,
     /// The text blocks last computed for one page, reused while the document is unchanged.
     pub(crate) text_blocks: TextBlocksCache,
+    /// Typage: the objects last listed for one page, kept in the same way.
+    pub(crate) objects: ObjectsCache,
 }
 
 /// One page's text blocks ([`pdfcraft_edit::text_blocks`]) and the document state they were read
@@ -177,7 +181,36 @@ impl Clone for TextBlocksCache {
     }
 }
 
+/// Typage: one page's objects ([`pdfcraft_edit::editable_objects`]) and the document state they
+/// were listed from, as [`TextBlocksCache`]: a drag, its guides and the selection all ask for them.
+#[derive(Default)]
+pub(crate) struct ObjectsCache(std::sync::Mutex<Option<CachedObjects>>);
+
+type CachedObjects = (pdfcraft_cos::ReadState, usize, Arc<Vec<pdfcraft_edit::EditableObject>>);
+
+impl Clone for ObjectsCache {
+    fn clone(&self) -> Self {
+        Self(std::sync::Mutex::new(self.0.lock().ok().and_then(|c| c.clone())))
+    }
+}
+
 impl Editor {
+    /// Typage: the objects on `page` (0-based), from the cache when the document hasn't changed.
+    pub(crate) fn editable_objects(&self, page: usize) -> Result<Arc<Vec<pdfcraft_edit::EditableObject>>, EditError> {
+        if let Ok(cache) = self.objects.0.lock()
+            && let Some((state, p, objects)) = cache.as_ref()
+            && *p == page
+            && state.matches(&self.cos)
+        {
+            return Ok(objects.clone());
+        }
+        let objects = Arc::new(pdfcraft_edit::editable_objects(&self.cos, page)?);
+        if let Ok(mut cache) = self.objects.0.lock() {
+            *cache = Some((self.cos.read_state(), page, objects.clone()));
+        }
+        Ok(objects)
+    }
+
     /// The text blocks on `page` (0-based), from the cache when the document hasn't changed.
     pub(crate) fn text_blocks(&self, page: usize) -> Result<Arc<Vec<pdfcraft_edit::TextBlock>>, EditError> {
         if let Ok(cache) = self.text_blocks.0.lock()

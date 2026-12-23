@@ -58,6 +58,12 @@ fn harness() -> Harness<'static, PdfCraftApp> {
     h
 }
 
+/// The control labelled `label` of what is in front: Typage's side panel, behind a dialog or a menu,
+/// has the same ones.
+fn front<'a>(h: &'a Harness<'static, PdfCraftApp>, label: &'a str) -> egui_kittest::Node<'a> {
+    h.get_all_by_label(label).last().unwrap()
+}
+
 fn doc<'a>(h: &'a Harness<'static, PdfCraftApp>) -> &'a pdfcraft_engine::Document {
     let s = h.state();
     s.session.get(s.views[0].id).unwrap()
@@ -81,22 +87,22 @@ fn shared_properties_preserve_mixed_values_and_undo_the_whole_change() {
     let before = bytes(&h);
     let original = [doc(&h).field_look("alpha").unwrap(), doc(&h).field_look("beta").unwrap()];
     select(&mut h, &["alpha", "beta"]);
-    h.get_by_label("Shared Field Properties");
-    h.get_by_label("2 fields selected");
+    front(&h, "Shared Field Properties");
+    front(&h, "2 fields selected");
     assert!(h.state().bulk_field_props.as_ref().unwrap().required.mixed);
-    h.get_by_label("Required").click();
+    front(&h, "Required").click();
     h.run_steps(4);
     h.state_mut().bulk_field_props.as_mut().unwrap().required.value = true;
-    h.get_by_label("Appearance").click();
+    front(&h, "Appearance").click();
     h.run_steps(4);
     // Below the fold of the dialog's scroll area with the roomier rows (#487).
-    h.get_by_label("Line Thickness:").scroll_to_me();
+    front(&h, "Line Thickness:").scroll_to_me();
     h.run_steps(4);
-    h.get_by_label("Line Thickness:").click();
+    front(&h, "Line Thickness:").click();
     h.run_steps(4);
     assert!(h.state().bulk_field_props.as_ref().unwrap().width.apply, "thickness click enables the property");
     h.state_mut().bulk_field_props.as_mut().unwrap().width.value = 4.0;
-    h.get_by_label("OK").click();
+    front(&h, "OK").click();
     h.run_steps(4);
     assert!(h.state().dialog.is_none());
     for (name, look, value) in [("alpha", original[0], "Ada"), ("beta", original[1], "Lovelace")] {
@@ -259,7 +265,7 @@ fn double_clicking_a_field_in_the_panel_opens_its_individual_properties() {
         h.run_steps(4);
     }
     h.run_steps(4);
-    h.get_by_label("Text Field Properties");
+    front(&h, "Text Field Properties");
     assert_eq!(h.state().field_props.as_ref().unwrap().field, "beta");
 }
 

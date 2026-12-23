@@ -3666,7 +3666,8 @@ fn an_upright_comment_on_a_turned_page_is_drawn_where_it_goes_before_release() {
             "8 0 obj << /Type /Annot /Subtype /Square /Rect [40 60 160 90] /F 20 /C [1 0 0] /IC [1 0 0] /BS << /W 2 >> >> endobj\ntrailer",
         )
         .into_bytes();
-    let mut h = harness_with_bytes(pdf, |_| {});
+    // Exactly under the pointer: without the guides, which would draw it to what is near.
+    let mut h = harness_with_bytes(pdf, |app| app.magnet = false);
     crate::support::settle(&mut h);
     let id = h.state().views[0].id;
     let drawn = {
@@ -5950,4 +5951,37 @@ fn edit_a_pdf_moves_a_typst_annotation_by_a_drag() {
     drag_pt(&mut h, mid, (mid.0, mid.1 + 30.0));
     let after = comments(&h);
     assert!((after[0].rect[1] - r[1] - 30.0).abs() < 1.5, "the Typst annotation moved up 30 pt: {:?} from {r:?}", after[0].rect);
+}
+
+/// Typage: several Typst annotations chosen in their panel take the same size and the same text
+/// colour together, in one undo step each, and stay chosen.
+#[test]
+fn typst_annotations_change_together_from_their_panel() {
+    let mut h = harness(|_| {});
+    for (y, scale, source) in [(150.0, 1.0, "One"), (100.0, 2.0, "$ x^2 $")] {
+        let edit = pdfcraft_engine::Edit::AddTypstStamp { page: 0, at: [40.0, y], scale, source: source.into(), author: "A".into(), max_width: None, link: None };
+        assert!(h.state_mut().apply_edit(edit));
+    }
+    h.state_mut().choose_right_panel(Some(pdfcraft_ui_egui::RightPanel::Typst));
+    h.run_steps(4);
+    let notes = |h: &Harness<'static, PdfCraftApp>| {
+        let (session, id) = (&h.state().session, h.state().views[0].id);
+        session.typst_notes(id).into_iter().map(|n| (session.typst_layout(id, n.page, n.index).unwrap().scale, n.source)).collect::<Vec<_>>()
+    };
+    let before = notes(&h);
+    h.get_by_label("Select all").click();
+    h.run_steps(4);
+    h.get_by_label("2 annotations selected");
+    h.get_by_label("Same size for all").click();
+    h.run_steps(4);
+    let sized = notes(&h);
+    assert!((sized[0].0 - sized[1].0).abs() < 0.01 && (before[0].0 - before[1].0).abs() > 0.5, "{before:?} -> {sized:?}");
+    h.get_by_label("2 annotations selected");
+    h.get_by_label("Same colour for all").click();
+    h.run_steps(4);
+    let colored = notes(&h);
+    assert!(colored.iter().zip(&sized).all(|(now, was)| now.1.ends_with(&was.1) && now.1 != was.1), "{colored:?}");
+    h.state_mut().undo();
+    h.run_steps(4);
+    assert_eq!(notes(&h), sized, "one undo step for both");
 }

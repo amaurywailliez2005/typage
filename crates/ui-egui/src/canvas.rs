@@ -26,6 +26,7 @@ pub(super) mod crop;
 mod find;
 pub(super) mod fling;
 pub(super) mod image_pick;
+pub(crate) mod magnet;
 mod navigation;
 mod organize;
 pub(super) mod page_cursor;
@@ -678,6 +679,8 @@ pub struct DocView {
     fling: crate::fling::Fling,
     /// Typage: fingers scrolling the pages on a touch screen.
     pub(crate) touch: touch::Touch,
+    /// Typage: what a drag lines up with.
+    pub(crate) magnet: magnet::Magnet,
     pub(crate) auto_scroll: crate::autoscroll::AutoScroll,
     /// Pages selected in the organize grid or the Pages panel (0-based). Empty means "the current page".
     pub selected: BTreeSet<usize>,
@@ -1175,6 +1178,7 @@ impl DocView {
             pending_pick: None,
             pictures: Default::default(),
             block_drag: None,
+            magnet: Default::default(),
             pending_action: None,
             insert_at: None,
             grid_gap: None,
@@ -1941,11 +1945,13 @@ fn draw_pages(
     let visible = viewport.translate(resp_rect.min.to_vec2());
     view.screen_rects.clear();
     view.screen_ppp = ui.ctx().pixels_per_point();
-    view.screen_xforms.clear();
     // The pointer as the pages see it: nothing over them (a dialog from the frame it opens),
     // or a press they hold. The page modules read it rather than egui's raw pointer state.
-    let ptr = PagePointer::read(ui, &resp, modal);
+    let mut ptr = PagePointer::read(ui, &resp, modal);
     cancel_on_escape(ui.ctx(), view, &ptr);
+    // Typage: a drag catches on what it lines up with, where the last frame drew the pages.
+    magnet::pull(view, env.doc, env.info, &mut ptr);
+    view.screen_xforms.clear();
     view.router.settle(ptr.any_down, !ptr.edges.is_empty());
     // A new press is no longer the last one's, wherever it lands (the page it is on gives it
     // its owner; in the gap between pages it is no page's).
@@ -3444,6 +3450,7 @@ pub fn document_area(app: &mut PdfCraftApp, index: usize, ui: &mut egui::Ui) {
         view.prepare.selected = None;
     }
     view.objects.prepare(doc, tool == QuickTool::EditText && can_modify, ui.ctx(), keys);
+    crate::tools::object_ui::arrange_asked(view, doc);
     view.text_background.prepare(ui.ctx(), doc, view.line_editor.as_ref(), view.content.draft.as_ref(), scale);
     let added = if editing_content { doc.added().to_vec() } else { Vec::new() };
     let doc_links = if tool == QuickTool::Link { doc.links().to_vec() } else { Vec::new() };

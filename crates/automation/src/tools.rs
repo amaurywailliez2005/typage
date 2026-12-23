@@ -251,7 +251,8 @@ pub fn tools() -> Vec<ToolDef> {
                 "with_shapes":{"type":"boolean","description":"With all: also the lines, frames and backgrounds the page draws (kind shape)."},
                 "with_comments":{"type":"boolean","description":"With all: also the comments and Typst annotations on the page (kind annotation), which move by their box."},
                 "offset":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},
-                "generation":{"type":"integer","minimum":0,"description":"Use generation returned by object_list to reject a stale selection."}}), &["doc","page","offset"])),
+                "offsets":{"type":"array","minItems":1,"maxItems":10000,"items":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},"description":"Instead of offset: one [dx, dy] for each of objects, in their order, to line them up or space them out in one undo step ([0, 0] leaves one where it is)."},
+                "generation":{"type":"integer","minimum":0,"description":"Use generation returned by object_list to reject a stale selection."}}), &["doc","page"])),
         t("object_copy", "Copy or cut objects together", "Edit ▸ Copy (cut: Cut) of 1–10000 mixed references from object_list, or with all: true every object on the page, as ⌘A then ⌘C select and copy them in Edit a PDF. The copy keeps their content operators and every resource they use (fonts, images, ExtGStates, colour spaces, patterns, shadings) and is kept for object_paste into any open document, also after this one changes or closes. cut then deletes them as one undo step. Refused when the document doesn't allow copying (cut: or changes), or when text used as a clipping path is drawn before them. Returns the count copied and their text.")
             .with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1},
                 "objects":{"type":"array","minItems":1,"maxItems":10000,"uniqueItems":true,"items":{

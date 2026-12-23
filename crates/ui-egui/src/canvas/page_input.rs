@@ -1019,6 +1019,7 @@ pub(super) fn page_overlays(ui: &mut egui::Ui, view: &mut DocView, frame: &mut P
     if tool == QuickTool::EditText {
         crate::object_ui::paint(painter, &xf, i, info, &view.objects);
     }
+    super::magnet::paint(painter, view, i);
     if tool == QuickTool::EnhanceCamera {
         crate::camera_ui::paint(painter, &xf, i, view);
     }

@@ -419,6 +419,27 @@ impl Automation {
     pub(crate) fn object_move(&mut self, a: &Args) -> Result<Value> {
         let page = self.page(a)?;
         let targets = self.object_targets(a, page)?;
+        // Typage: each object by its own offset, as Edit a PDF lines them up and spaces them out.
+        if let Some(offsets) = a.get("offsets") {
+            let rows = offsets.as_array().filter(|rows| rows.len() == targets.len() && a.get("offset").is_none());
+            let rows = rows.ok_or_else(|| bad("offsets must hold one [dx, dy] for each object, instead of offset"))?;
+            let mut moves = Vec::new();
+            for (target, row) in targets.into_iter().zip(rows) {
+                let delta = row
+                    .as_array()
+                    .filter(|v| v.len() == 2)
+                    .and_then(|v| Some([v.first()?.as_f64()?, v.get(1)?.as_f64()?]))
+                    .filter(|v| v.iter().all(|n| n.is_finite() && n.abs() <= 1e9))
+                    .ok_or_else(|| bad("each of offsets must contain two finite numbers [dx, dy] in displayed points"))?;
+                if delta != [0.0, 0.0] {
+                    moves.push((target, self.doc(a)?.object_move_offset(page, delta).map_err(failed)?));
+                }
+            }
+            let count = moves.len();
+            let mut result = self.apply(a, Edit::PlaceObjects { page, moves })?;
+            result["moved"] = json!(count);
+            return Ok(result);
+        }
         let delta = a
             .get("offset")
             .and_then(Value::as_array)

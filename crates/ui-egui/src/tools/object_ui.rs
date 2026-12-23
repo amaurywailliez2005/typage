@@ -31,6 +31,8 @@ pub(crate) struct ObjectSelection {
     select_paragraph: Option<(usize, usize)>,
     /// Typage: what a click, an area and Select all take (text only, images only, everything).
     filter: ObjectFilter,
+    /// Typage: how the panel asked to place the selection, until the page has the document at hand.
+    pub(crate) arrange: Option<Arrange>,
 }
 
 /// Typage: what Edit a PDF selects, each kind ticked on its own: text, pictures, the lines,
@@ -74,6 +76,12 @@ impl ObjectSelection {
     /// Clear any object-selection gesture.
     pub(crate) fn cancel_pointer_gesture(&mut self) {
         self.gesture = None;
+    }
+
+    /// Typage: the selection being dragged: its page, where the drag began and its objects.
+    pub(crate) fn moving(&self) -> Option<(usize, Pos2, Vec<ObjectTarget>)> {
+        let g = self.gesture.filter(|g| !g.marquee)?;
+        Some((self.page?, g.start, self.selected.iter().map(|o| o.target).collect()))
     }
 
     pub fn count(&self) -> usize {
@@ -335,6 +343,87 @@ pub(crate) fn hit(view: &DocView, xf: &PageXform, info: &DocInfo, page: usize, o
         return Some(Hit::new(Owner::Objects { part: ObjectsPart::Selection }, layer, egui::CursorIcon::Move));
     }
     open.filter(|r| on_frame(r.shrink(2.0), p)).map(|_| Hit::new(Owner::Objects { part: ObjectsPart::Frame }, Layer::Handle, egui::CursorIcon::Move))
+}
+
+/// Typage: how the objects selected together are placed: lined up on an edge or the middle of
+/// what they cover, or spaced out, down the page or across it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Arrange {
+    Left,
+    CenterH,
+    Right,
+    Top,
+    CenterV,
+    Bottom,
+    /// The same gap between each and the next; the first and the last stay.
+    Even { down: bool },
+    /// This gap, in points; the first stays.
+    Gap { down: bool, points: f32 },
+}
+
+/// How far each of `boxes` (as displayed, y down) moves to be placed as `how` says.
+fn arranged(boxes: &[Rect], how: Arrange) -> Vec<egui::Vec2> {
+    let all = boxes.iter().fold(Rect::NOTHING, |a, b| a.union(*b));
+    let each = |by: &dyn Fn(&Rect) -> egui::Vec2| boxes.iter().map(by).collect();
+    let down = match how {
+        Arrange::Left => return each(&|b| egui::vec2(all.left() - b.left(), 0.0)),
+        Arrange::CenterH => return each(&|b| egui::vec2(all.center().x - b.center().x, 0.0)),
+        Arrange::Right => return each(&|b| egui::vec2(all.right() - b.right(), 0.0)),
+        Arrange::Top => return each(&|b| egui::vec2(0.0, all.top() - b.top())),
+        Arrange::CenterV => return each(&|b| egui::vec2(0.0, all.center().y - b.center().y)),
+        Arrange::Bottom => return each(&|b| egui::vec2(0.0, all.bottom() - b.bottom())),
+        Arrange::Even { down } | Arrange::Gap { down, .. } => down,
+    };
+    let axis = usize::from(down);
+    let mut order: Vec<(usize, Rect)> = boxes.iter().copied().enumerate().collect();
+    order.sort_by(|(_, a), (_, b)| a.min[axis].total_cmp(&b.min[axis]).then(a.max[axis].total_cmp(&b.max[axis])));
+    let gap = match how {
+        Arrange::Gap { points, .. } => points,
+        _ => {
+            let filled: f32 = boxes.iter().map(|b| b.size()[axis]).sum();
+            (all.size()[axis] - filled) / boxes.len().saturating_sub(1).max(1) as f32
+        }
+    };
+    let mut out = vec![egui::Vec2::ZERO; boxes.len()];
+    let mut at = all.min[axis];
+    for (i, b) in order {
+        if let Some(by) = out.get_mut(i) {
+            by[axis] = at - b.min[axis];
+        }
+        at += b.size()[axis] + gap;
+    }
+    out
+}
+
+/// Typage: place the objects selected together as the panel asked, in one undo step. They stay selected.
+pub(crate) fn arrange_asked(view: &mut DocView, doc: &Document) {
+    let Some(how) = view.objects.arrange.take() else { return };
+    let Some(page) = view.objects.page.filter(|_| view.pending_edit.is_none()) else { return };
+    let Some(info) = doc.info.pages.get(page) else { return };
+    let boxes: Vec<Rect> = view
+        .objects
+        .selected
+        .iter()
+        .map(|o| {
+            let [x0, y0, x1, y1] = o.rect.map(|v| v as f32);
+            Rect::from_two_pos(info.user_to_view(x0, y0).into(), info.user_to_view(x1, y1).into())
+        })
+        .collect();
+    let (mut moves, mut expected) = (Vec::new(), Vec::new());
+    for (object, by) in view.objects.selected.iter().zip(arranged(&boxes, how)) {
+        let mut object = object.clone();
+        if by.length() > 0.01 {
+            let Ok(offset) = doc.object_move_offset(page, [f64::from(by.x), f64::from(by.y)]) else { return };
+            moves.push((object.target, offset));
+            let r = object.rect;
+            object.rect = [r[0] + offset[0], r[1] + offset[1], r[2] + offset[0], r[3] + offset[1]];
+        }
+        expected.push(object);
+    }
+    if !moves.is_empty() {
+        view.objects.pending = Some(expected);
+        view.pending_edit = Some(Edit::PlaceObjects { page, moves });
+    }
 }
 
 /// The object under `p` among the page's `objects`: added content over text over pictures, so a
@@ -689,6 +778,24 @@ mod tests {
         ];
         let now: Vec<_> = follow(selected, page).into_iter().map(|o| o.text.unwrap()).collect();
         assert_eq!(now, ["Title", "one two"]);
+    }
+
+    #[test]
+    fn spaced_out_objects_keep_their_order_and_have_the_same_gap() {
+        let b = |y: f32, h: f32| Rect::from_min_size(Pos2::new(0.0, y), egui::vec2(10.0, h));
+        // Given out of order: the third is the highest.
+        let boxes = [b(50.0, 10.0), b(100.0, 20.0), b(0.0, 30.0)];
+        let after = |how| {
+            let mut r: Vec<Rect> = boxes.iter().zip(arranged(&boxes, how)).map(|(b, by)| b.translate(by)).collect();
+            assert!(r[2].top() < r[0].top() && r[0].top() < r[1].top(), "{r:?}");
+            r.sort_by(|a, b| a.top().total_cmp(&b.top()));
+            r
+        };
+        let even = after(Arrange::Even { down: true });
+        assert_eq!((even[0].top(), even[2].bottom()), (0.0, 120.0), "the ends stay");
+        assert_eq!(even[1].top() - even[0].bottom(), even[2].top() - even[1].bottom());
+        let gap = after(Arrange::Gap { down: true, points: 7.0 });
+        assert!(gap.windows(2).all(|w| w[1].top() - w[0].bottom() == 7.0), "{gap:?}");
     }
 
     fn t(kind: ObjectKind, index: usize) -> ObjectTarget {

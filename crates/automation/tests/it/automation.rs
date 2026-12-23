@@ -11830,6 +11830,28 @@ fn objects_copy_cut_and_paste_through_tools_within_and_across_documents() {
     assert!(a.call("object_paste", &json!({"doc":doc,"page":9})).is_err());
 }
 
+/// Typage: with offsets, object_move gives each object its own move, in one undo step.
+#[test]
+fn objects_move_each_by_its_own_offset() {
+    let dir = workdir("own-object-move");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({"path":"a.pdf"}))["doc"].as_u64().unwrap();
+    ok(&mut a, "page_add_text", json!({"doc":doc,"page":1,"text":"Added label","rect":[20,20,130,45]}));
+    let before = ok(&mut a, "object_list", json!({"doc":doc,"page":1}));
+    let objects: Vec<_> = before["objects"].as_array().unwrap().iter().map(|o| json!({"kind":o["kind"],"index":o["index"]})).collect();
+    let offsets = [[12.0, 0.0], [0.0, 30.0]];
+    assert!(a.call("object_move", &json!({"doc":doc,"page":1,"objects":objects,"offsets":[[1,1]]})).is_err(), "one offset for each");
+    ok(&mut a, "object_move", json!({"doc":doc,"page":1,"objects":objects,"offsets":offsets}));
+    let after = ok(&mut a, "object_list", json!({"doc":doc,"page":1}));
+    for ((old, new), by) in before["objects"].as_array().unwrap().iter().zip(after["objects"].as_array().unwrap()).zip(offsets) {
+        for (i, by) in by.iter().enumerate() {
+            assert!((new["rect"][i].as_f64().unwrap() - old["rect"][i].as_f64().unwrap() - by).abs() < 0.02, "{old} -> {new}");
+        }
+    }
+    ok(&mut a, "edit_undo", json!({"doc":doc}));
+    assert_eq!(ok(&mut a, "object_list", json!({"doc":doc,"page":1}))["objects"], before["objects"]);
+}
+
 #[test]
 fn object_move_rejects_invalid_nested_references_without_any_change() {
     let dir = workdir("object-move-refusals");

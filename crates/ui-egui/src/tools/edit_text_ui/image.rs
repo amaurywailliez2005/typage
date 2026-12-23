@@ -108,6 +108,11 @@ impl ImageSelection {
         }
     }
 
+    /// Typage: the picture moved, not resized or turned: its page, its index and where the drag began.
+    pub(crate) fn moving(&self) -> Option<(usize, usize, Pos2)> {
+        self.drag.filter(|d| matches!(d.target, DragTarget::Move)).map(|d| (self.page, self.index, d.start))
+    }
+
     pub(crate) fn dragging(&self) -> bool {
         self.drag.is_some()
     }

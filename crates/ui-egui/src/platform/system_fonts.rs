@@ -34,6 +34,8 @@ const SINHALA_PROBE: char = '\u{0D9A}';
 const TAMIL_PROBE: char = '\u{0B95}';
 /// Hebrew letter alef: the face must have it to cover Hebrew.
 const HEBREW_PROBE: char = '\u{05D0}';
+/// Typage: a character only a Japanese face has among those looked for: the long vowel mark.
+const JAPANESE_PROBE: char = '\u{30FC}';
 /// Hangul syllable hih (힣, U+D7A3), the last of the 11,172 modern syllables: a face with it has
 /// the whole block. Droid Sans Fallback, for one, has 가 but few other syllables.
 const HANGUL_PROBE: char = '\u{D7A3}';
@@ -113,6 +115,13 @@ pub fn tamil_fallback() -> Option<Arc<FontData>> {
 pub fn hebrew_fallback() -> Option<Arc<FontData>> {
     static CACHE: OnceLock<Option<Arc<FontData>>> = OnceLock::new();
     CACHE.get_or_init(|| script_fallback(&hebrew_candidates(), HEBREW_PROBE)).clone()
+}
+
+/// Typage: a Japanese face installed on this machine: without one, the kana of the Japanese interface
+/// or of a file name have no glyph at all in a build without craft-fonts.
+pub fn japanese_fallback() -> Option<Arc<FontData>> {
+    static CACHE: OnceLock<Option<Arc<FontData>>> = OnceLock::new();
+    CACHE.get_or_init(|| script_fallback(&japanese_candidates(), JAPANESE_PROBE)).clone()
 }
 
 /// The installed fallback face for Hangul (Korean), read once. `None` when it is turned off or no
@@ -375,6 +384,28 @@ fn macos_han_candidates(traditional: bool) -> Vec<PathBuf> {
         list.extend(["Hiragino Sans GB.ttc", "STHeiti Light.ttc", "STHeiti Medium.ttc"].iter().map(|f| dir.join(f)));
     }
     list
+}
+
+/// Installed Japanese faces, the plainest first.
+fn japanese_candidates() -> Vec<PathBuf> {
+    if cfg!(windows) {
+        ["YuGothR.ttc", "meiryo.ttc", "msgothic.ttc"].iter().map(|f| windows_fonts().join(f)).collect()
+    } else if cfg!(target_os = "macos") {
+        ["/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc", "/Library/Fonts/Arial Unicode.ttf"]
+            .iter()
+            .map(PathBuf::from)
+            .collect()
+    } else {
+        unix_fonts(&[
+            "opentype/noto/NotoSansCJK-Regular.ttc",
+            "noto-cjk/NotoSansCJK-Regular.ttc",
+            "google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc",
+            "opentype/ipafont-gothic/ipag.ttf",
+            "truetype/fonts-japanese-gothic.ttf",
+            "truetype/takao-gothic/TakaoGothic.ttf",
+            "vlgothic/VL-Gothic-Regular.ttf",
+        ])
+    }
 }
 
 /// Well-known locations of Korean faces, best first.

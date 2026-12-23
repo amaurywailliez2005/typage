@@ -1650,7 +1650,11 @@ pub fn appearance_turn(doc: &Document, page: usize, index: usize) -> i64 {
 /// did on the page it was copied from, and bring it back inside the page. Whether it turned:
 /// other annotations, and one that reads upright already, are left as they are.
 pub fn turn_to_page(doc: &mut Document, page: usize, index: usize) -> Result<bool, AnnotError> {
-    let (_, r) = annot_ref(doc, page, index)?;
+    let (_, r) = match annot_ref(doc, page, index) {
+        // A note's pop-up window is in the page's list too, and is no comment.
+        Err(AnnotError::NoSuchAnnotation { .. }) => return Ok(false),
+        found => found?,
+    };
     let d = annot_dict(doc, r);
     let key: &[u8] = match d.name(b"Subtype") {
         // A callout's line points at something on the page.

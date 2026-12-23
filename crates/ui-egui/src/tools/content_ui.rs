@@ -118,6 +118,12 @@ pub struct ContentView {
 }
 
 impl ContentView {
+    /// Typage: the added item being moved, not resized: its page, its index and where the drag began.
+    pub(crate) fn moving(&self) -> Option<(usize, usize, Pos2)> {
+        let (page, _, start) = self.grab.filter(|(_, g, _)| *g == Grab::Move)?;
+        self.selected.filter(|(p, _)| *p == page).map(|(_, index)| (page, index, start))
+    }
+
     /// Forget an in-progress pointer grab for content editing.
     pub(crate) fn cancel_pointer_gesture(&mut self) {
         self.grab = None;

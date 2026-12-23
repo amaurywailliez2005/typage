@@ -120,11 +120,11 @@ jobs:
           name: Essai-Mac
           path: dist/essai
 
-  # Une seule version, avec les fichiers des trois systèmes : s'il en manque un, rien n'est préparé
-  # (onglet Actions ▸ « Re-run failed jobs » refait seulement celui qui a échoué).
+  # La version est préparée dès que Windows et Linux sont prêts : GitHub manque parfois de Mac pendant
+  # des heures (onglet Actions ▸ « Re-run failed jobs » refait seulement ce qui a échoué).
   brouillon:
     if: github.ref_type == 'tag'
-    needs: [windows, linux, mac]
+    needs: [windows, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -132,10 +132,28 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v5
         with:
-          pattern: Typage-*
+          # Pas le fichier du Mac, même s'il est déjà prêt : « ajout-mac » s'en charge.
+          pattern: Typage-[WL]*
           path: fichiers
           merge-multiple: true
       - name: Préparer la version (brouillon)
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" fichiers/* --draft --title "Typage $GITHUB_REF_NAME" --notes-file packaging/windows/notes.md
+
+  # Le fichier du Mac rejoint la version quand il est prêt, qu'elle soit déjà publiée ou non.
+  ajout-mac:
+    if: github.ref_type == 'tag'
+    needs: [mac, brouillon]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: Typage-Mac
+          path: fichiers
+      - name: Ajouter le Mac à la version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" fichiers/* --clobber --repo "$GITHUB_REPOSITORY"

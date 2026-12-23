@@ -209,6 +209,7 @@ impl PdfCraftApp {
         v["typst_keys"] = crate::tools::typst_ui::keys_to_json(&self.typst_keys);
         v["typst_wrap_cm"] = serde_json::json!(self.typst_wrap_cm);
         v["typst_prefs"] = self.typst_prefs.to_json();
+        v["magnet"] = serde_json::json!(self.magnet);
         // Typage: the keyboard shortcuts the person chose (Help ▸ Keyboard shortcuts).
         v["shortcuts"] = self.keymap.to_json();
         v.to_string()
@@ -270,6 +271,7 @@ impl PdfCraftApp {
         use crate::tools::typst_ui::{DEFAULT_WRAP_CM, MAX_WRAP_CM, MIN_WRAP_CM};
         self.typst_prefs = crate::tools::typst_panel::TypstPrefs::from_json(&v["typst_prefs"]);
         pdfcraft_engine::typst::set_leading(self.typst_prefs.line_spacing);
+        self.magnet = v["magnet"].as_bool().unwrap_or(true);
         self.typst_wrap_cm = v["typst_wrap_cm"].as_f64().filter(|w| w.is_finite()).map_or(DEFAULT_WRAP_CM, |w| (w as f32).clamp(MIN_WRAP_CM, MAX_WRAP_CM));
         if v.get("shortcuts").is_some() {
             self.keymap = std::sync::Arc::new(crate::keymap::Keymap::from_json(&v["shortcuts"], cfg!(target_os = "macos")));

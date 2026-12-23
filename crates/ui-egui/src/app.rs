@@ -282,6 +282,7 @@ impl PdfCraftApp {
             typst_favorites: Vec::new(),
             typst_keys: crate::tools::typst_ui::default_box_keys(),
             typst_wrap_cm: crate::tools::typst_ui::DEFAULT_WRAP_CM,
+            magnet: true,
             typst_prefs: Default::default(),
             keymap: Default::default(),
             shortcut_recording: None,

@@ -43,6 +43,8 @@ impl PdfCraftApp {
         // The widget being edited, by object: a radio button that joins a group by its new name
         // is appended after the group's own buttons, so its index changes.
         let widget = before.as_ref().and_then(|all| all.iter().find(|f| f.name == d.field)?.widgets.get(d.widget).map(|w| w.obj));
+        // Read before the edit: a rename takes the old name out of the selection.
+        let selected = self.active.and_then(|i| self.views[i].prepare.selected.clone()).map(|(n, _)| n);
         if !self.apply_edit(Edit::SetFieldProps { name: d.field.clone(), props: Box::new(props) }) {
             return false;
         }
@@ -60,7 +62,7 @@ impl PdfCraftApp {
                 self.notify(crate::i18n::trn(crate::i18n::current(), n as u64, "{n} calculation now uses the new name.", "{n} calculations now use the new name."));
             }
         }
-        if self.views[i].prepare.selected.as_ref().is_some_and(|(n, _)| *n == d.field) {
+        if selected.as_ref().map_or(name != d.field, |n| *n == d.field) {
             self.views[i].prepare.selected = Some((name, index));
         }
         true

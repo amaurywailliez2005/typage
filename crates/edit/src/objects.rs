@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use pdfcraft_content::{Matrix, Op, Pieces};
 use pdfcraft_cos::{DecodeBudget, Dict, Document, Object};
 
-use crate::text::ContentStream;
+use crate::text::{ContentStream, PageOps};
 use crate::{Content, EditError};
 
 mod clip;
@@ -83,7 +83,8 @@ pub fn editable_objects(doc: &Document, page: usize) -> Result<Vec<EditableObjec
             text,
         });
     }
-    for (index, b) in crate::text::selectable_blocks(doc, page, &excluded)? {
+    let content = PageOps::read(doc, crate::text::page_dict(doc, page)?)?;
+    for (index, b) in crate::text::selectable_blocks(doc, &content, &excluded)? {
         objects.push(EditableObject {
             target: ObjectTarget { kind: ObjectKind::Text, index },
             rect: b.rect,
@@ -91,7 +92,7 @@ pub fn editable_objects(doc: &Document, page: usize) -> Result<Vec<EditableObjec
             text: Some(b.text),
         });
     }
-    for (index, image) in crate::images::selectable_images(doc, page, &excluded)? {
+    for (index, image) in crate::images::selectable_images(doc, &content, &excluded)? {
         let Some(rect) = image.visible_rect else { continue };
         objects.push(EditableObject {
             target: ObjectTarget { kind: ObjectKind::Image, index },
@@ -100,7 +101,7 @@ pub fn editable_objects(doc: &Document, page: usize) -> Result<Vec<EditableObjec
             text: None,
         });
     }
-    for (index, shape) in crate::images::selectable_shapes(doc, page, &excluded)? {
+    for (index, shape) in crate::images::selectable_shapes(doc, &content, &excluded)? {
         objects.push(EditableObject { target: ObjectTarget { kind: ObjectKind::Shape, index }, rect: shape.rect, content_type: "shape", text: None });
     }
     objects.extend(page_annotations(doc, page));
@@ -134,15 +135,21 @@ fn page_annotations(doc: &Document, page: usize) -> Vec<EditableObject> {
 /// Move selected mixed objects by a user-space vector as one atomic operation. All targets
 /// refer to the original inventories. A refusal leaves the graph, including overlay, untouched.
 pub fn move_objects(doc: &mut Document, page: usize, targets: &[ObjectTarget], offset: [f64; 2]) -> Result<(), EditError> {
-    if targets.is_empty() || targets.len() > MAX_MOVE_OBJECTS {
+    place_objects(doc, page, &targets.iter().map(|t| (*t, offset)).collect::<Vec<_>>())
+}
+
+/// Typage: [`move_objects`], each object by its own offset (lined up, spaced out). All refer to
+/// the same inventory, which a move done one at a time could change.
+pub fn place_objects(doc: &mut Document, page: usize, moves: &[(ObjectTarget, [f64; 2])]) -> Result<(), EditError> {
+    if moves.is_empty() || moves.len() > MAX_MOVE_OBJECTS {
         return Err(EditError::Invalid("select between 1 and 10000 objects to move".into()));
     }
-    if !offset.iter().all(|v| v.is_finite() && v.abs() <= MAX_COORDINATE) || offset == [0.0, 0.0] {
+    if moves.iter().any(|(_, offset)| !offset.iter().all(|v| v.is_finite() && v.abs() <= MAX_COORDINATE) || *offset == [0.0, 0.0]) {
         return Err(EditError::Invalid("the move must be finite and non-zero".into()));
     }
     let inventory: BTreeMap<_, _> = editable_objects(doc, page)?.into_iter().map(|o| (o.target, o)).collect();
     let mut unique = BTreeSet::new();
-    for target in targets {
+    for (target, offset) in moves {
         if !unique.insert(*target) {
             return Err(EditError::Invalid("an object was selected more than once".into()));
         }
@@ -153,17 +160,17 @@ pub fn move_objects(doc: &mut Document, page: usize, targets: &[ObjectTarget], o
             return Err(EditError::Invalid("the object move is too large".into()));
         }
     }
-    let indexes = |kind| targets.iter().filter(|t| t.kind == kind).map(|t| t.index).collect::<Vec<_>>();
+    let of = |kind| moves.iter().filter(|(t, _)| t.kind == kind).map(|(t, offset)| (t.index, *offset)).collect::<Vec<_>>();
     let mut work = doc.clone();
     // Shapes first: what the others insert (`q cm … Q`, a crop's `re W n`) is never a shape, so
     // the indexes of the shapes stay those of the inventory.
-    crate::images::translate_shapes(&mut work, page, &indexes(ObjectKind::Shape), offset)?;
-    crate::text::translate_blocks(&mut work, page, &indexes(ObjectKind::Text), offset)?;
-    crate::images::translate_images(&mut work, page, &indexes(ObjectKind::Image), offset)?;
-    translate_added(&mut work, page, &indexes(ObjectKind::Added), offset)?;
+    crate::images::translate_shapes(&mut work, page, &of(ObjectKind::Shape))?;
+    crate::text::translate_blocks(&mut work, page, &of(ObjectKind::Text))?;
+    crate::images::place_images(&mut work, page, &of(ObjectKind::Image))?;
+    translate_added(&mut work, page, &of(ObjectKind::Added))?;
     // Typage: comments and Typst annotations move by their box, the drawing with it.
     let meta = pdfcraft_annot::Meta { date: None, id: String::new() };
-    for index in indexes(ObjectKind::Annotation) {
+    for (index, offset) in of(ObjectKind::Annotation) {
         pdfcraft_annot::move_annotation(&mut work, page, index, offset[0], offset[1], &meta)
             .map_err(|e| EditError::Invalid(format!("comment {} could not be moved: {e}", index + 1)))?;
     }
@@ -282,8 +289,8 @@ fn added_geometry(doc: &Document, page: usize) -> Result<(Pieces, Vec<AddedGeome
     Ok((pieces, geometry))
 }
 
-fn translate_added(doc: &mut Document, page: usize, indexes: &[usize], offset: [f64; 2]) -> Result<(), EditError> {
-    if indexes.is_empty() {
+fn translate_added(doc: &mut Document, page: usize, moves: &[(usize, [f64; 2])]) -> Result<(), EditError> {
+    if moves.is_empty() {
         return Ok(());
     }
     let p = pdfcraft_model::pages(doc).into_iter().nth(page).ok_or(EditError::NoSuchPage(page))?;
@@ -292,14 +299,14 @@ fn translate_added(doc: &mut Document, page: usize, indexes: &[usize], offset: [
     let ops = pieces.parse().ops;
     let mut replacements = BTreeMap::new();
     let mut parameters = Vec::new();
-    let linear = |inverse: Matrix| {
+    let linear = |inverse: Matrix, offset: [f64; 2]| {
         let [a, b, c, d, _, _] = inverse.0;
         [a * offset[0] + c * offset[1], b * offset[0] + d * offset[1]]
     };
-    for index in indexes {
-        let g = geometry.get(*index).ok_or_else(|| EditError::Invalid("a selected added item no longer exists".into()))?;
-        let delta = linear(g.origin.then(&g.outside).invert().ok_or_else(|| EditError::Invalid("an added item has no area".into()))?);
-        let outer_delta = linear(g.outside.invert().ok_or_else(|| EditError::Invalid("an added item has no area".into()))?);
+    for &(index, offset) in moves {
+        let g = geometry.get(index).ok_or_else(|| EditError::Invalid("a selected added item no longer exists".into()))?;
+        let delta = linear(g.origin.then(&g.outside).invert().ok_or_else(|| EditError::Invalid("an added item has no area".into()))?, offset);
+        let outer_delta = linear(g.outside.invert().ok_or_else(|| EditError::Invalid("an added item has no area".into()))?, offset);
         let current = g.current.then(&Matrix([1.0, 0.0, 0.0, 1.0, outer_delta[0], outer_delta[1]]));
         let r = g.local_rect;
         let rect = [r[0] + delta[0], r[1] + delta[1], r[2] + delta[0], r[3] + delta[1]];

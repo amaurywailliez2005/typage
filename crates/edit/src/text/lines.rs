@@ -260,6 +260,29 @@ pub(crate) fn joined(streams: &[ContentStream]) -> Pieces {
     Pieces::join(&streams.iter().map(|s| s.data.as_slice()).collect::<Vec<_>>())
 }
 
+/// Typage: a page and its content, decoded and parsed once for everything that reads it (a page
+/// drawn with thousands of paths takes long to parse).
+pub(crate) struct PageOps {
+    pub(crate) page: pdfcraft_model::Page,
+    pub(crate) streams: Vec<ContentStream>,
+    pub(crate) pieces: Pieces,
+    pub(crate) ops: Vec<Op>,
+}
+
+impl PageOps {
+    pub(crate) fn read(doc: &Document, page: pdfcraft_model::Page) -> Result<Self, EditError> {
+        let streams = content_streams(doc, &page.dict)?;
+        let pieces = joined(&streams);
+        let ops = pieces.parse().ops;
+        Ok(Self { page, streams, pieces, ops })
+    }
+
+    /// Whether content stream `index` is one of `objects`.
+    pub(crate) fn stream_in(&self, index: usize, objects: &std::collections::BTreeSet<pdfcraft_cos::ObjRef>) -> bool {
+        self.streams.get(index).and_then(|s| s.entry.as_ref()).is_some_and(|r| objects.contains(&r))
+    }
+}
+
 /// Rewrite a page's content (its streams joined, see [`Pieces`]): `edit(i)` gives the operators
 /// to insert before operator `i` of `ops` (parsed from the joined pieces) and whether to keep it.
 /// Everything else is copied byte for byte. A page's streams are one stream in pieces, split
@@ -431,13 +454,18 @@ fn fill_color(fill: &[Op]) -> [f64; 3] {
 
 /// The lines of text on a page (0-based), in content order.
 pub fn text_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditError> {
-    text_lines_in(doc, &page_dict(doc, page)?, true, false)
+    lines_of(doc, &PageOps::read(doc, page_dict(doc, page)?)?)
+}
+
+/// [`text_lines`] of a page already read.
+pub(crate) fn lines_of(doc: &Document, content: &PageOps) -> Result<Vec<TextLine>, EditError> {
+    text_lines_in(doc, content, true, false)
 }
 
 /// [`text_lines`] with every show of invisible text a line of its own, however alike its
 /// neighbours: an OCR layer's words, which an edit can keep or change one by one.
 pub(crate) fn word_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, EditError> {
-    text_lines_in(doc, &page_dict(doc, page)?, true, true)
+    text_lines_in(doc, &PageOps::read(doc, page_dict(doc, page)?)?, true, true)
 }
 
 /// The lines `page`'s glyphs show, in content order, without `/ActualText` replacements: what the
@@ -445,22 +473,21 @@ pub(crate) fn word_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, E
 /// not trust that metadata (the redaction audit). Takes the page itself, so a caller going
 /// through every page doesn't walk the page tree again for each.
 pub fn glyph_text_lines(doc: &Document, page: &pdfcraft_model::Page) -> Result<Vec<TextLine>, EditError> {
-    text_lines_in(doc, page, false, false)
+    text_lines_in(doc, &PageOps::read(doc, page.clone())?, false, false)
 }
 
 /// [`text_lines`] of `p`; with `actual_text`, `/ActualText` replaces the glyphs it spans, and with
 /// `invisible_apart`, no show of invisible text joins the one before it.
-fn text_lines_in(doc: &Document, p: &pdfcraft_model::Page, actual_text: bool, invisible_apart: bool) -> Result<Vec<TextLine>, EditError> {
-    let res = p.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
+fn text_lines_in(doc: &Document, content: &PageOps, actual_text: bool, invisible_apart: bool) -> Result<Vec<TextLine>, EditError> {
+    let res = content.page.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
     let mut cache = HashMap::new();
     let mut lines: Vec<TextLine> = Vec::new();
     let mut carry = Carry::new();
     // The streams are one stream in pieces (§7.8.2), split between any two tokens: parse them
     // joined, so an operator whose operands end one piece still has them.
-    let pieces = joined(&content_streams(doc, &p.dict)?);
-    let ops = pieces.parse().ops;
+    let PageOps { pieces, ops, .. } = content;
     let properties = res.get(b"Properties").and_then(|o| doc.dict(o)).unwrap_or_default();
-    let shown = interpret(doc, &ops, &res, &mut cache, &mut carry, None, actual_text.then_some(&properties))?;
+    let shown = interpret(doc, ops, &res, &mut cache, &mut carry, None, actual_text.then_some(&properties))?;
     let mut last: Option<(usize, Pen)> = None; // the stream piece and where its last run ended
     for mut s in shown {
         // A single RTL glyph's ActualText (e.g. lam-alef) is an inline ligature, not a

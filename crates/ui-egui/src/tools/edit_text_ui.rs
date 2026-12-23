@@ -667,6 +667,13 @@ pub struct BlockDrag {
     grip: Grip,
 }
 
+impl BlockDrag {
+    /// Typage: a paragraph moved, not resized: its page, its index and where the drag began.
+    pub(crate) fn moving(self) -> Option<(usize, usize, Pos2)> {
+        (self.grip == Grip::Move).then_some((self.page, self.block, self.start))
+    }
+}
+
 /// How far an edge grip reaches either side of a box's edge (screen pixels). Wide enough to
 /// catch without aiming for the hairline (#2203); a narrow box still keeps its middle for moving.
 const EDGE_REACH: f32 = 8.0;

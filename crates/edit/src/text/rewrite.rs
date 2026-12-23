@@ -6,7 +6,7 @@ use super::fallback::{
 };
 use super::interp::{Carry, Origin, TextState, interpret};
 use super::lines::{
-    content_streams, dropped_advances, dropped_side_effects, joined, page_dict, reopen_text_object, rewritten_contents, show_side_effects, splice,
+    PageOps, content_streams, dropped_advances, dropped_side_effects, joined, lines_of, page_dict, reopen_text_object, rewritten_contents, show_side_effects, splice,
     text_lines,
 };
 use super::{
@@ -1329,21 +1329,14 @@ pub(crate) fn reveal_ops(block: &TextBlock, lines: &[TextLine], style: &BlockSty
 /// Existing paragraph indexes, excluding streams owned by an added-content item.
 pub(crate) fn selectable_blocks(
     doc: &Document,
-    page: usize,
+    content: &PageOps,
     excluded: &std::collections::BTreeSet<pdfcraft_cos::ObjRef>,
 ) -> Result<Vec<(usize, TextBlock)>, EditError> {
-    let p = page_dict(doc, page)?;
-    let streams = content_streams(doc, &p.dict)?;
-    let lines = text_lines(doc, page)?;
+    let lines = lines_of(doc, content)?;
     Ok(group_blocks(&lines)
         .into_iter()
         .enumerate()
-        .filter(|(_, b)| {
-            !b.lines
-                .iter()
-                .filter_map(|i| lines.get(*i))
-                .any(|l| streams.get(l.stream).and_then(|s| s.entry.as_ref()).is_some_and(|r| excluded.contains(&r)))
-        })
+        .filter(|(_, b)| !b.lines.iter().filter_map(|i| lines.get(*i)).any(|l| content.stream_in(l.stream, excluded)))
         .collect())
 }
 
@@ -1447,23 +1440,41 @@ pub(crate) fn show_starts(doc: &Document, ops: &[Op], resources: &Dict) -> Resul
 /// Numeric TJ offsets and text rise temporarily move each selected show operation, then
 /// restore both advances and rise. The PDF reader advances the original glyph bytes itself:
 /// no approximate font metrics are used to position following, unselected text (§9.4.4).
-pub(crate) fn translate_blocks(doc: &mut Document, page: usize, indexes: &[usize], offset: [f64; 2]) -> Result<(), EditError> {
-    if indexes.is_empty() {
+/// Typage: each paragraph by its own offset.
+pub(crate) fn translate_blocks(doc: &mut Document, page: usize, moves: &[(usize, [f64; 2])]) -> Result<(), EditError> {
+    if moves.is_empty() {
         return Ok(());
     }
-    let p = page_dict(doc, page)?;
-    let streams = content_streams(doc, &p.dict)?;
-    let selected = paragraph_ops(doc, page, indexes, true)?;
-    let res = p.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
+    let content = PageOps::read(doc, page_dict(doc, page)?)?;
+    let mut selected: HashMap<usize, [f64; 2]> = HashMap::new();
+    let mut torn = std::collections::BTreeSet::new();
+    let lines = lines_of(doc, &content)?;
+    let blocks = group_blocks(&lines);
+    for (index, offset) in moves {
+        let b = blocks.get(*index).ok_or_else(|| EditError::Invalid("a selected paragraph no longer exists".into()))?;
+        for line in &b.lines {
+            let l = lines.get(*line).ok_or_else(|| EditError::Invalid("a selected text line no longer exists".into()))?;
+            l.ensure_editable()?;
+            for op in &l.ops {
+                if selected.insert(*op, *offset).is_some_and(|other| other != *offset) {
+                    torn.insert(*op);
+                }
+            }
+        }
+    }
+    let res = content.page.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
     let fonts = res.get(b"Font").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
-    let pieces = joined(&streams);
-    let ops = pieces.parse().ops;
+    let PageOps { page: p, streams, pieces, ops } = content;
     let shown = interpret(doc, &ops, &res, &mut HashMap::new(), &mut Carry::new(), None, None)?;
     let mut patches = HashMap::new();
     // Keep full precision: a tiny rounded text-space change can be magnified by a CTM,
     // and restoring rise/spacing must not alter following unselected text.
     let n = Object::Real;
-    for s in shown.into_iter().filter(|s| selected.contains(&s.op)) {
+    for s in shown {
+        let Some(offset) = selected.get(&s.op).copied() else { continue };
+        if torn.contains(&s.op) {
+            return Err(EditError::Invalid("two of the selected paragraphs are one text and cannot be moved apart".into()));
+        }
         if !(0..=3).contains(&s.state.render_mode) {
             return Err(EditError::Invalid("text used as a clipping path cannot be moved in a group".into()));
         }
@@ -1554,7 +1565,7 @@ pub(crate) fn translate_blocks(doc: &mut Document, page: usize, indexes: &[usize
                 _ => false,
             }
     };
-    if selected.iter().any(|i| !patches.contains_key(i) && ops.get(*i).is_some_and(paints)) {
+    if selected.keys().any(|i| !patches.contains_key(i) && ops.get(*i).is_some_and(paints)) {
         return Err(EditError::Invalid("a selected text operation cannot be moved".into()));
     }
     let data = splice(&pieces, &ops, |i| patches.remove(&i).map_or((Vec::new(), true), |v| (v, false)));

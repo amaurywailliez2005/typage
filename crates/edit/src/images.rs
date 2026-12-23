@@ -9,7 +9,7 @@ use pdfcraft_cos::{Dict, Document, ObjRef, Object};
 use std::sync::Arc;
 
 use crate::EditError;
-use crate::text::{ContentStream, content_streams, joined};
+use crate::text::{ContentStream, PageOps, content_streams, joined};
 
 /// The identity of a soft mask (`/SMask`) in the PDF graphics state.
 #[derive(Clone, Debug)]
@@ -286,13 +286,17 @@ impl ImageState {
 /// The images and Form artwork page `page` (0-based) draws, in drawing order.
 /// Forms stay intact: no traversal or rewriting of their internal objects is needed.
 pub fn page_images(doc: &Document, page: usize) -> Result<Vec<PageImage>, EditError> {
-    let p = page_of(doc, page)?;
+    images_of(doc, &PageOps::read(doc, page_of(doc, page)?)?)
+}
+
+/// [`page_images`] of a page already read.
+fn images_of(doc: &Document, content: &PageOps) -> Result<Vec<PageImage>, EditError> {
+    let PageOps { page: p, pieces, ops, .. } = content;
     let xo = xobjects(doc, &p.dict);
     let mut out = Vec::new();
     // The streams are one stream in pieces, so the graphics state and operators carry over.
     let mut state = ImageState::new(Matrix::IDENTITY, p.crop(doc), Vec::new());
-    let pieces = joined(&content_streams(doc, &p.dict)?);
-    for (i, op) in pieces.parse().ops.iter().enumerate() {
+    for (i, op) in ops.iter().enumerate() {
         state.apply(op)?;
         let ctm = state.placement.matrix;
         if op.is("Do") {
@@ -1721,15 +1725,13 @@ pub fn change_image(doc: &mut Document, page: usize, index: usize, change: &Imag
 /// Inventory indexes exclude the streams that belong to added content.
 pub(crate) fn selectable_images(
     doc: &Document,
-    page: usize,
+    content: &PageOps,
     excluded: &std::collections::BTreeSet<ObjRef>,
 ) -> Result<Vec<(usize, PageImage)>, EditError> {
-    let p = page_of(doc, page)?;
-    let all = content_streams(doc, &p.dict)?;
-    Ok(page_images(doc, page)?
+    Ok(images_of(doc, content)?
         .into_iter()
         .enumerate()
-        .filter(|(_, image)| !all.get(image.stream).and_then(|s| s.entry.as_ref()).is_some_and(|r| excluded.contains(&r)))
+        .filter(|(_, image)| !content.stream_in(image.stream, excluded))
         .collect())
 }
 
@@ -1913,16 +1915,22 @@ pub(crate) fn image_ops(doc: &Document, page: usize, indexes: &[usize]) -> Resul
 
 /// Plan all transforms before changing a stream; indexes refer to the original inventory.
 /// Splice only the chosen Do operators and preserve all other bytes and stream dictionaries.
+#[cfg(test)]
 pub(crate) fn translate_images(doc: &mut Document, page: usize, indexes: &[usize], offset: [f64; 2]) -> Result<(), EditError> {
-    if indexes.is_empty() {
+    place_images(doc, page, &indexes.iter().map(|i| (*i, offset)).collect::<Vec<_>>())
+}
+
+/// Typage: move each image by its own offset (user space).
+pub(crate) fn place_images(doc: &mut Document, page: usize, moves: &[(usize, [f64; 2])]) -> Result<(), EditError> {
+    if moves.is_empty() {
         return Ok(());
     }
     let images = page_images(doc, page)?;
     let p = page_of(doc, page)?;
     let all = content_streams(doc, &p.dict)?;
     let mut plans = std::collections::BTreeMap::new();
-    for index in indexes {
-        let image = images.get(*index).ok_or_else(|| EditError::Invalid("a selected image no longer exists".into()))?;
+    for &(index, offset) in moves {
+        let image = images.get(index).ok_or_else(|| EditError::Invalid("a selected image no longer exists".into()))?;
         let placement = Matrix(image.draw_matrix);
         let inverse = placement.invert().ok_or_else(|| EditError::Invalid("a selected image has no area".into()))?;
         let [a, b, c, d, _, _] = inverse.0;
@@ -2067,12 +2075,16 @@ const SHAPE_PICK: f64 = 1.5;
 /// The shapes page `page` draws in its own content, in drawing order. Shapes inside text objects
 /// or artwork (Form XObjects) are not listed: the artwork moves whole, as one image.
 pub(crate) fn page_shapes(doc: &Document, page: usize) -> Result<Vec<PageShape>, EditError> {
-    let p = page_of(doc, page)?;
+    shapes_of(doc, &PageOps::read(doc, page_of(doc, page)?)?)
+}
+
+/// [`page_shapes`] of a page already read.
+fn shapes_of(doc: &Document, content: &PageOps) -> Result<Vec<PageShape>, EditError> {
+    let PageOps { page: p, pieces, ops, .. } = content;
     let mut state = ImageState::new(Matrix::IDENTITY, p.crop(doc), Vec::new());
-    let pieces = joined(&content_streams(doc, &p.dict)?);
     let mut out = Vec::new();
     let (mut start, mut in_text, mut clip) = (None, false, false);
-    for (i, op) in pieces.parse().ops.iter().enumerate() {
+    for (i, op) in ops.iter().enumerate() {
         match op.op.as_slice() {
             b"BT" => in_text = true,
             b"ET" => in_text = false,
@@ -2115,35 +2127,31 @@ pub(crate) fn page_shapes(doc: &Document, page: usize) -> Result<Vec<PageShape>,
 /// listed as added items), with their indexes in [`page_shapes`].
 pub(crate) fn selectable_shapes(
     doc: &Document,
-    page: usize,
+    content: &PageOps,
     excluded: &std::collections::BTreeSet<ObjRef>,
 ) -> Result<Vec<(usize, PageShape)>, EditError> {
-    let p = page_of(doc, page)?;
-    let all = content_streams(doc, &p.dict)?;
-    Ok(page_shapes(doc, page)?
+    Ok(shapes_of(doc, content)?
         .into_iter()
         .enumerate()
-        .filter(|(_, shape)| !all.get(shape.stream).and_then(|s| s.entry.as_ref()).is_some_and(|r| excluded.contains(&r)))
+        .filter(|(_, shape)| !content.stream_in(shape.stream, excluded))
         .collect())
 }
 
 /// Move the shapes at `indexes` of [`page_shapes`] by `offset` (user space): each path is put in
 /// `q cm … Q` with the translation in its own coordinates, so its colours, line widths and the
 /// rest of the page are untouched.
-pub(crate) fn translate_shapes(doc: &mut Document, page: usize, indexes: &[usize], offset: [f64; 2]) -> Result<(), EditError> {
-    if indexes.is_empty() {
+pub(crate) fn translate_shapes(doc: &mut Document, page: usize, moves: &[(usize, [f64; 2])]) -> Result<(), EditError> {
+    if moves.is_empty() {
         return Ok(());
     }
-    let shapes = page_shapes(doc, page)?;
-    let p = page_of(doc, page)?;
-    let all = content_streams(doc, &p.dict)?;
-    let pieces = joined(&all);
-    let ops = pieces.parse().ops;
+    let content = PageOps::read(doc, page_of(doc, page)?)?;
+    let shapes = shapes_of(doc, &content)?;
+    let PageOps { page: p, streams: all, pieces, ops } = content;
     let mut starts = std::collections::BTreeMap::new();
     let mut ends = std::collections::BTreeSet::new();
     let mut folds = std::collections::BTreeMap::new();
-    for index in indexes {
-        let shape = shapes.get(*index).ok_or_else(|| EditError::Invalid("a selected shape no longer exists".into()))?;
+    for &(index, offset) in moves {
+        let shape = shapes.get(index).ok_or_else(|| EditError::Invalid("a selected shape no longer exists".into()))?;
         let inverse = shape.matrix.invert().ok_or_else(|| EditError::Invalid("a selected shape has no area".into()))?;
         let [a, b, c, d, _, _] = inverse.0;
         let movement = Matrix([1.0, 0.0, 0.0, 1.0, a * offset[0] + c * offset[1], b * offset[0] + d * offset[1]]);
@@ -2190,11 +2198,9 @@ pub(crate) fn remove_shapes(doc: &mut Document, page: usize, indexes: &[usize]) 
     if indexes.is_empty() {
         return Ok(());
     }
-    let shapes = page_shapes(doc, page)?;
-    let p = page_of(doc, page)?;
-    let all = content_streams(doc, &p.dict)?;
-    let pieces = joined(&all);
-    let ops = pieces.parse().ops;
+    let content = PageOps::read(doc, page_of(doc, page)?)?;
+    let shapes = shapes_of(doc, &content)?;
+    let PageOps { page: p, streams: all, pieces, ops } = content;
     let mut gone = std::collections::BTreeSet::new();
     for index in indexes {
         let shape = shapes.get(*index).ok_or_else(|| EditError::Invalid("a selected shape no longer exists".into()))?;

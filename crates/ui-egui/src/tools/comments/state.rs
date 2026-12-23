@@ -337,6 +337,13 @@ impl CommentView {
     }
 
     /// Whether `key` (page, index) is among the selected comments.
+    /// Typage: the comments being moved: their page, where the drag began and their indexes.
+    pub(crate) fn moving(&self) -> Option<(usize, Pos2, Vec<usize>)> {
+        let Some(Gesture::Move { page, index, from }) = self.gesture else { return None };
+        let also = self.also.iter().filter(|(p, i)| *p == page && *i != index).map(|(_, i)| *i);
+        Some((page, from, std::iter::once(index).chain(also).collect()))
+    }
+
     pub fn is_selected(&self, key: (usize, usize)) -> bool {
         self.selected == Some(key) || self.also.contains(&key)
     }

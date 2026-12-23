@@ -713,6 +713,8 @@ pub struct PdfCraftApp {
     pub typst_keys: Vec<(&'static str, keymap::Binding)>,
     /// Typage: the widest a Typst annotation is on the page, in centimetres, before its lines wrap.
     pub typst_wrap_cm: f32,
+    /// Typage: a drag on the page lines up with what is around it (Edit a PDF's panel).
+    pub magnet: bool,
     /// Typage: the Typst settings of Preferences ▸ Typst annotations.
     pub typst_prefs: typst_panel::TypstPrefs,
     /// Typage: the keyboard shortcuts the person chose (Help ▸ Keyboard shortcuts), and the

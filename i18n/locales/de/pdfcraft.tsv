@@ -4184,3 +4184,15 @@ document scrollbar width	Wide	Breit
 	The first field selected stays in place.	Das zuerst ausgewählte Feld bleibt an seinem Platz.
 	Enter (Shift+Enter: new line)	Eingabe (Umschalt+Eingabe: neue Zeile)
 	The annotation keeps its place. Move it on the page with the Select tool.	Die Anmerkung behält ihren Platz. Verschieben Sie sie auf der Seite mit dem Auswahlwerkzeug.
+	Alignment guides	Ausrichtungslinien
+	What you drag catches on the edges and middle of what is around it. Hold Alt to move freely.	Was Sie ziehen, rastet an den Kanten und der Mitte der umliegenden Elemente ein. Halten Sie Alt gedrückt, um frei zu verschieben.
+	The same gap between each; the first and the last stay. Needs three objects.	Gleicher Abstand zwischen allen; das erste und das letzte bleiben stehen. Benötigt drei Objekte.
+	From top to bottom; the first object stays	Von oben nach unten; das erste Objekt bleibt stehen
+	From left to right; the first object stays	Von links nach rechts; das erste Objekt bleibt stehen
+	Line up objects	Objekte ausrichten
+	Change Typst annotations	Typst-Anmerkungen ändern
+	Ctrl+click adds an annotation to the selection.	Strg+Klick fügt eine Anmerkung zur Auswahl hinzu.
+@plural	{n} annotation selected|{n} annotations selected	{n} Anmerkung ausgewählt|{n} Anmerkungen ausgewählt
+	Same size for all	Gleiche Größe für alle
+	Same colour for all	Gleiche Farbe für alle
+	Text colour:	Textfarbe:

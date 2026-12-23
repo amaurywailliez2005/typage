@@ -46,6 +46,57 @@ fn select_section(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     }
 }
 
+/// Typage: several objects selected: line them up and space them out.
+fn arrange_section(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+    use crate::tools::object_ui::Arrange;
+    let Some((i, _)) = app.active_ids() else { return };
+    let mut chosen = None;
+    widgets::section_title(ui, tl!("Align"));
+    ui.horizontal_wrapped(|ui| {
+        for (how, label) in [
+            (Arrange::Left, "Left"),
+            (Arrange::CenterH, "Center horizontally"),
+            (Arrange::Right, "Right"),
+            (Arrange::Top, "Top"),
+            (Arrange::CenterV, "Center vertically"),
+            (Arrange::Bottom, "Bottom"),
+        ] {
+            if ui.button(tl!(label)).clicked() {
+                chosen = Some(how);
+            }
+        }
+    });
+    widgets::section_title(ui, tl!("Distribute"));
+    let gap_id = egui::Id::unique("typage-object-gap");
+    let mut gap = ui.data(|d| d.get_temp::<f32>(gap_id)).unwrap_or(5.0);
+    let enough = app.views[i].objects.count() > 2;
+    ui.horizontal_wrapped(|ui| {
+        for (how, label) in [(Arrange::Even { down: true }, "Distribute vertically"), (Arrange::Even { down: false }, "Distribute horizontally")] {
+            let hint = tl!("The same gap between each; the first and the last stay. Needs three objects.");
+            if ui.add_enabled(enough, egui::Button::new(tl!(label))).on_hover_text(hint).on_disabled_hover_text(hint).clicked() {
+                chosen = Some(how);
+            }
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        let l = ui.label(tl!("Gap"));
+        ui.add(egui::DragValue::new(&mut gap).range(0.0..=500.0).speed(0.5).max_decimals(1).suffix(" mm")).labelled_by(l.id);
+        let points = gap * 72.0 / 25.4;
+        if ui.button(tl!("In a column")).on_hover_text(tl!("From top to bottom; the first object stays")).clicked() {
+            chosen = Some(Arrange::Gap { down: true, points });
+        }
+        if ui.button(tl!("In a row")).on_hover_text(tl!("From left to right; the first object stays")).clicked() {
+            chosen = Some(Arrange::Gap { down: false, points });
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(gap_id, gap));
+    ui.add_space(6.0);
+    if chosen.is_some() {
+        app.views[i].objects.arrange = chosen;
+        ui.ctx().request_repaint();
+    }
+}
+
 /// Edit a PDF, laid out as Acrobat's Edit panel: the title with Preferences and Close; Format text
 /// while text is being edited or added; Modify page as a row of icon buttons and Organize pages;
 /// Add content with the rarer items under More; and Other options, the neighbouring tools.
@@ -85,7 +136,12 @@ pub(super) fn edit_panel(app: &mut PdfCraftApp, ui: &mut egui::Ui, t: &Tokens, g
         ui.label(tl!("Drag the selection to move it. Esc clears the selection."));
         ui.add_space(6.0);
     }
+    if count > 1 {
+        arrange_section(app, ui);
+    }
     select_section(app, ui);
+    ui.add(widgets::checkbox(&mut app.magnet, tl!("Alignment guides"))).on_hover_text(tl!("What you drag catches on the edges and middle of what is around it. Hold Alt to move freely."));
+    ui.add_space(6.0);
     // Format text at the top while text is selected or being added.
     format_section(app, ui, t);
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
