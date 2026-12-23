@@ -844,6 +844,48 @@ fn rail_field(ui: &mut egui::Ui, t: &Tokens, edit: egui::TextEdit<'_>) -> egui::
         .inner
 }
 
+/// Typage: which of the rail's lower controls are folded into its "More options" menu, for want of
+/// height: first the view's (fit, rotate, display, split, dock), then the zoom buttons, the view
+/// history and last the page arrows. The page and zoom fields always stay.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct RailFold {
+    view: bool,
+    zoom: bool,
+    history: bool,
+    pages: bool,
+    /// The panel buttons still don't all fit, and scroll.
+    scrolls: bool,
+}
+
+impl RailFold {
+    /// The pitch of the rail's panel buttons (craft-ui's `Rail`: the button and its spacing).
+    const ITEM: f32 = craft_ui::panes::RAIL_BUTTON + 4.0;
+
+    fn foot(self) -> f32 {
+        // Each control's height with the 2 pt between them; both fields, their gap and the count.
+        let fields = 2.0 * (RAIL_FIELD_SIZE[1] + 4.0) + 6.0 + 14.0;
+        let row = |shown: bool, height: f32| if shown { height } else { 0.0 };
+        fields + if self.view { 34.0 } else { 5.0 * 34.0 } + row(!self.zoom, 23.0) + row(!self.history, 64.0) + row(!self.pages, 64.0)
+    }
+
+    /// What to fold in a rail `height` tall with `items` panel buttons.
+    fn new(height: f32, items: usize) -> Self {
+        let all = items as f32 * Self::ITEM;
+        let view = Self { view: true, ..Self::default() };
+        let zoom = Self { zoom: true, ..view };
+        let history = Self { history: true, ..zoom };
+        let pages = Self { pages: true, ..history };
+        let steps = [Self::default(), view, zoom, history, pages];
+        steps.into_iter().find(|f| f.foot() + all <= height).unwrap_or(Self { scrolls: true, ..pages })
+    }
+
+    /// Space to leave above the lower controls so that, of the panel buttons scrolling in the
+    /// `room` over them, the last one showing is whole instead of cut in two.
+    fn pad(room: f32) -> f32 {
+        (room + 2.0).max(0.0) % Self::ITEM
+    }
+}
+
 /// Draw the right tool rail with page navigation, history, zoom, rotation and page-display controls for the
 /// active view.
 pub fn right_rail(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
@@ -888,6 +930,8 @@ pub fn right_rail(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     let mut page_display = None;
     let is_split = app.panes.split.is_some();
     let mut split = false;
+    let height = ui.available_height() - 16.0;
+    let fold = RailFold::new(height, items.len());
     let rail = Rail::new(egui::Id::unique("rail"))
         .edge(app.side_panels.rail_edge())
         .width(49.0)
@@ -895,48 +939,100 @@ pub fn right_rail(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
         .show(ui, &items, app.right.as_ref(), |ui| {
             // Page navigation cluster at the bottom, a panel of its own so that in a short
             // window the buttons above scroll instead of running into it (#3282).
-            ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
+            // Typage: as tall as what it holds now: laid out from the bottom, it would otherwise keep
+            // the height it had before controls folded away.
+            let pad = if fold.scrolls { RailFold::pad(height - fold.foot()) } else { 0.0 };
+            let size = egui::vec2(ui.available_width(), fold.foot() + pad);
+            ui.allocate_ui_with_layout(size, Layout::bottom_up(Align::Center), |ui| {
+                ui.set_min_height(size.y);
                 ui.spacing_mut().item_spacing.y = 2.0;
                 let right = app.side_panels.rail_on_right();
                 let dock_tip = if right { tl!("Dock navigation rail on Left") } else { tl!("Dock navigation rail on Right") };
-                if icons::button(ui, if right { "panel-left" } else { "panel-right" }, 32.0, false, dock_tip).clicked() {
-                    app.side_panels.rail_side = if right { crate::side_panels::ToolsSide::Left } else { crate::side_panels::ToolsSide::Right };
-                }
-                let tip = if is_split { tl!("Back to a single view") } else { tl!("Split the window") };
-                split = icons::button(ui, "columns-2", 32.0, is_split, tip).clicked();
-                // Between rotate and zoom, as in Acrobat. Its command runs once `view` is free.
-                let tip = crate::i18n::fmt(tl!("Page display: {layout}"), &[("layout", tl!(view.layout.label()))]);
-                let resp = icons::button(ui, view.layout.icon(), 32.0, false, &tip);
-                page_display = egui::Popup::menu(&resp)
-                    .show(|ui| {
+                let split_tip = if is_split { tl!("Back to a single view") } else { tl!("Split the window") };
+                if fold.view {
+                    let more = icons::button(ui, "ellipsis", 32.0, false, tl!("More options"));
+                    egui::Popup::menu(&more).show(|ui| {
                         ui.set_min_width(220.0);
-                        rail_view_menu(ui, view)
-                    })
-                    .and_then(|r| r.inner);
-                let tip = crate::commands::key_tip(ui.ctx(), tl!("Rotate view clockwise ({key})"), crate::commands::ROTATE_CW);
-                if icons::button(ui, "rotate-cw", 32.0, false, &tip).clicked() {
-                    view.rotate_view(true);
-                }
-                // Not `columns-2` while fitting the page: that is the two-page view's icon.
-                let fit_icon = if view.fit == Fit::Width { "maximize" } else { "maximize-2" };
-                if icons::button(ui, fit_icon, 32.0, false, tl!("Toggle fit page / fit width")).clicked() {
-                    view.fit = if view.fit == Fit::Width { Fit::Page } else { Fit::Width };
-                    view.goto = Some((view.current, 0.0));
-                }
-                // Out and in side by side right under the zoom field, so they are found with it.
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    // Two buttons across the rail, each leaving a pixel to the rail's edge.
-                    let side = (ui.available_width() / 2.0).floor();
-                    let tip = crate::commands::key_tip(ui.ctx(), tl!("Zoom out ({key})"), crate::commands::ZOOM_OUT);
-                    if icons::button(ui, "zoom-out", side, false, &tip).clicked() {
-                        view.zoom_step(false);
+                        if fold.pages {
+                            for (forward, label) in [(false, tl!("Previous page")), (true, tl!("Next page"))] {
+                                if ui.button(label).clicked() {
+                                    view.step_page(forward);
+                                }
+                            }
+                        }
+                        if fold.history {
+                            for (forward, label, enabled) in
+                                [(false, tl!("Previous view"), !view.back.is_empty()), (true, tl!("Next view"), !view.forward.is_empty())]
+                            {
+                                if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
+                                    view.view_history(forward);
+                                }
+                            }
+                        }
+                        if fold.zoom {
+                            for (closer, label, keys) in [
+                                (true, tl!("Zoom in ({key})"), crate::commands::ZOOM_IN),
+                                (false, tl!("Zoom out ({key})"), crate::commands::ZOOM_OUT),
+                            ] {
+                                if ui.button(crate::commands::key_tip(ui.ctx(), label, keys)).clicked() {
+                                    view.zoom_step(closer);
+                                }
+                            }
+                        }
+                        if ui.button(tl!("Toggle fit page / fit width")).clicked() {
+                            toggle_fit(view);
+                        }
+                        let rotate = crate::commands::key_tip(ui.ctx(), tl!("Rotate view clockwise ({key})"), crate::commands::ROTATE_CW);
+                        if ui.button(rotate).clicked() {
+                            view.rotate_view(true);
+                        }
+                        page_display = ui.menu_button(tl!("Page display"), |ui| rail_view_menu(ui, view)).inner.flatten();
+                        ui.separator();
+                        split = ui.button(split_tip).clicked();
+                        if ui.button(dock_tip).clicked() {
+                            app.side_panels.rail_side = if right { crate::side_panels::ToolsSide::Left } else { crate::side_panels::ToolsSide::Right };
+                        }
+                    });
+                } else {
+                    if icons::button(ui, if right { "panel-left" } else { "panel-right" }, 32.0, false, dock_tip).clicked() {
+                        app.side_panels.rail_side = if right { crate::side_panels::ToolsSide::Left } else { crate::side_panels::ToolsSide::Right };
                     }
-                    let tip = crate::commands::key_tip(ui.ctx(), tl!("Zoom in ({key})"), crate::commands::ZOOM_IN);
-                    if icons::button(ui, "zoom-in", side, false, &tip).clicked() {
-                        view.zoom_step(true);
+                    split = icons::button(ui, "columns-2", 32.0, is_split, split_tip).clicked();
+                    // Between rotate and zoom, as in Acrobat. Its command runs once `view` is free.
+                    let tip = crate::i18n::fmt(tl!("Page display: {layout}"), &[("layout", tl!(view.layout.label()))]);
+                    let resp = icons::button(ui, view.layout.icon(), 32.0, false, &tip);
+                    page_display = egui::Popup::menu(&resp)
+                        .show(|ui| {
+                            ui.set_min_width(220.0);
+                            rail_view_menu(ui, view)
+                        })
+                        .and_then(|r| r.inner);
+                    let tip = crate::commands::key_tip(ui.ctx(), tl!("Rotate view clockwise ({key})"), crate::commands::ROTATE_CW);
+                    if icons::button(ui, "rotate-cw", 32.0, false, &tip).clicked() {
+                        view.rotate_view(true);
                     }
-                });
+                    // Not `columns-2` while fitting the page: that is the two-page view's icon.
+                    let fit_icon = if view.fit == Fit::Width { "maximize" } else { "maximize-2" };
+                    if icons::button(ui, fit_icon, 32.0, false, tl!("Toggle fit page / fit width")).clicked() {
+                        toggle_fit(view);
+                    }
+                }
+                if !fold.zoom {
+                    // Out and in side by side right under the zoom field, so they are found with it.
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        // Two buttons across the rail, each leaving a pixel to the rail's edge.
+                        let side = (ui.available_width() / 2.0).floor();
+                        let tip = crate::commands::key_tip(ui.ctx(), tl!("Zoom out ({key})"), crate::commands::ZOOM_OUT);
+                        if icons::button(ui, "zoom-out", side, false, &tip).clicked() {
+                            view.zoom_step(false);
+                        }
+                        let tip = crate::commands::key_tip(ui.ctx(), tl!("Zoom in ({key})"), crate::commands::ZOOM_IN);
+                        if icons::button(ui, "zoom-in", side, false, &tip).clicked() {
+                            view.zoom_step(true);
+                        }
+                    });
+                }
                 let id = egui::Id::unique("zoom-input");
                 let draft = id.with("draft");
                 let mut typed = ui.data(|d| d.get_temp::<String>(draft)).unwrap_or_else(|| format!("{:.0}%", view.zoom * 100.0));
@@ -967,20 +1063,24 @@ pub fn right_rail(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                     }
                 }
                 ui.add_space(6.0);
-                if icons::button(ui, "chevron-down", 30.0, false, tl!("Next page")).clicked() {
-                    view.step_page(true);
+                if !fold.pages {
+                    if icons::button(ui, "chevron-down", 30.0, false, tl!("Next page")).clicked() {
+                        view.step_page(true);
+                    }
+                    if icons::button(ui, "chevron-up", 30.0, false, tl!("Previous page")).clicked() {
+                        view.step_page(false);
+                    }
                 }
-                if icons::button(ui, "chevron-up", 30.0, false, tl!("Previous page")).clicked() {
-                    view.step_page(false);
-                }
-                // History is distinct from stepping to the adjacent page, and belongs to this tab.
-                for (forward, icon, label, shortcut, enabled) in [
-                    (true, "chevron-right", tl!("Next view"), crate::commands::NEXT_VIEW, !view.forward.is_empty()),
-                    (false, "chevron-left", tl!("Previous view"), crate::commands::PREV_VIEW, !view.back.is_empty()),
-                ] {
-                    let tip = format!("{label} ({})", crate::commands::shortcut_label(ui.ctx(), shortcut));
-                    if ui.add_enabled_ui(enabled, |ui| icons::button(ui, icon, 30.0, false, &tip)).inner.clicked() {
-                        view.view_history(forward);
+                if !fold.history {
+                    // History is distinct from stepping to the adjacent page, and belongs to this tab.
+                    for (forward, icon, label, shortcut, enabled) in [
+                        (true, "chevron-right", tl!("Next view"), crate::commands::NEXT_VIEW, !view.forward.is_empty()),
+                        (false, "chevron-left", tl!("Previous view"), crate::commands::PREV_VIEW, !view.back.is_empty()),
+                    ] {
+                        let tip = format!("{label} ({})", crate::commands::shortcut_label(ui.ctx(), shortcut));
+                        if ui.add_enabled_ui(enabled, |ui| icons::button(ui, icon, 30.0, false, &tip)).inner.clicked() {
+                            view.view_history(forward);
+                        }
                     }
                 }
                 let font = theme::regular(11.0);
@@ -1022,6 +1122,11 @@ pub fn right_rail(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                     }
                     view.page_input = view.current_page_label(labels.get(view.current).map(String::as_str));
                 }
+                if fold.scrolls {
+                    // The line under which the panel buttons scroll.
+                    let area = ui.max_rect();
+                    ui.painter().hline(area.x_range().shrink(6.0), area.top(), Stroke::new(1.0, t.divider));
+                }
             });
         });
     match rail.request {
@@ -1035,6 +1140,11 @@ pub fn right_rail(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     if split {
         app.split_in_one_click();
     }
+}
+
+fn toggle_fit(view: &mut DocView) {
+    view.fit = if view.fit == Fit::Width { Fit::Page } else { Fit::Width };
+    view.goto = Some((view.current, 0.0));
 }
 
 /// What the rail shows under the page box: the page count, or, when the current page's label is
@@ -1108,6 +1218,34 @@ fn rail_view_menu(ui: &mut egui::Ui, view: &mut DocView) -> Option<&'static str>
         ui.close();
     }
     picked
+}
+
+#[cfg(test)]
+mod rail_fold_tests {
+    use super::RailFold;
+
+    /// A shorter rail only ever folds more, and while the panel buttons don't scroll they fit.
+    #[test]
+    fn a_shorter_rail_folds_more_and_what_shows_fits() {
+        let mut last = 0.0;
+        for height in 200..1000 {
+            let height = height as f32;
+            let fold = RailFold::new(height, 10);
+            assert!(fold.foot() >= last, "{height}: {fold:?}");
+            assert!(fold.scrolls || fold.foot() + 10.0 * RailFold::ITEM <= height, "{height}: {fold:?}");
+            last = fold.foot();
+        }
+    }
+
+    /// The edge the panel buttons scroll under falls between two of them, never across one.
+    #[test]
+    fn scrolling_buttons_end_on_a_whole_one() {
+        for room in 40..400 {
+            let edge = room as f32 - RailFold::pad(room as f32);
+            let into = edge % RailFold::ITEM;
+            assert!(edge > 0.0 && into >= craft_ui::panes::RAIL_BUTTON, "{room}: the edge is {into} into a button");
+        }
+    }
 }
 
 #[cfg(test)]

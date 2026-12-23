@@ -220,7 +220,13 @@ fn scrollbar_and_panel_resize_handle_do_not_collide_on_either_dock_side() {
         (right_splitter_rect.center().x - page_bar.max.x).abs() < 6.0,
         "the page's scrollbar is beside the edge: {page_bar:?} {right_splitter_rect:?}"
     );
-    let tools_bar = bars.iter().copied().find(|r| r.min.x > right_splitter_rect.center().x).expect("Tools panel scrollbar should exist");
+    // The pane's own, not the rail's beyond it.
+    let tools_bar = bars
+        .iter()
+        .copied()
+        .filter(|r| r.min.x > right_splitter_rect.center().x)
+        .min_by(|a, b| a.min.x.total_cmp(&b.min.x))
+        .expect("Tools panel scrollbar should exist");
     let initial_right_width = h_right.state().side_panels.tools_width;
 
     // All of either scrollbar is the scrollbar, not the resize edge.

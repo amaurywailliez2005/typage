@@ -2057,7 +2057,8 @@ fn short_window_rail_buttons_scroll_clear_of_page_navigation() {
     use pdfcraft_ui_egui::side_panels::ToolsSide;
 
     for side in [ToolsSide::Right, ToolsSide::Left] {
-        let (width, height) = (1000.0, 560.0);
+        // Typage: shorter than it was, now that the lower controls fold away before this.
+        let (width, height) = (1000.0, 380.0);
         let mut h = Harness::builder().with_size(egui::vec2(width, height)).build_eframe(move |_cc| {
             let mut app = PdfCraftApp::new();
             app.set_option("language", "en").unwrap();
@@ -2075,12 +2076,8 @@ fn short_window_rail_buttons_scroll_clear_of_page_navigation() {
         };
         let page = h.get(By::new().role(egui::accesskit::Role::TextInput).value("1")).rect();
         assert!(in_rail(page) && page.bottom() <= height, "page field {page:?} in the rail");
-        let dock_label = match side {
-            ToolsSide::Right => "Dock navigation rail on Left",
-            ToolsSide::Left => "Dock navigation rail on Right",
-        };
-        let dock = rail(&h, dock_label);
-        assert!(dock.top() >= page.bottom() && dock.bottom() <= height, "dock button {dock:?} stays below navigation and inside the window");
+        let more = rail(&h, "More options");
+        assert!(more.top() >= page.bottom() && more.bottom() <= height, "the folded controls' button {more:?} stays below navigation and inside the window");
         assert!(rail(&h, "Comments").bottom() <= page.top(), "the first button sits above the page field");
         assert!(rail(&h, "Tags").top() >= page.top(), "the window is short enough that the buttons must scroll");
         let first = rail(&h, "Comments");
@@ -2101,6 +2098,54 @@ fn short_window_rail_buttons_scroll_clear_of_page_navigation() {
         assert!(tags.bottom() <= page.top(), "Tags {tags:?} scrolls into view above the page field {page:?}");
         assert_eq!(h.get(By::new().role(egui::accesskit::Role::TextInput).value("1")).rect(), page, "navigation stays put");
     }
+}
+
+/// Typage: whatever the window's height, the rail's lower controls are on it or in its "More
+/// options" menu, and folding them leaves room for every panel button down to a low window.
+#[test]
+fn a_low_window_folds_the_rails_lower_controls() {
+    let mut h = Harness::builder().with_size(egui::vec2(1000.0, 1000.0)).build_eframe(|_cc| {
+        let mut app = PdfCraftApp::new();
+        app.set_option("language", "en").unwrap();
+        app.open_bytes("short.pdf", None, FIXTURE.to_vec()).unwrap();
+        app.right = None;
+        app
+    });
+    crate::support::settle(&mut h);
+    let find = |h: &Harness<'static, PdfCraftApp>, label: &str| h.query_all_by_label(label).map(|n| n.rect()).find(|r| r.left() >= 952.0);
+    let dock = "Dock navigation rail on Left";
+    assert!(find(&h, dock).is_some() && find(&h, "More options").is_none(), "a tall rail shows every control");
+    for height in (300..=1000).rev().step_by(20) {
+        let height = height as f32;
+        h.set_size(egui::vec2(1000.0, height));
+        h.run_steps(6);
+        let page = h.get(By::new().role(egui::accesskit::Role::TextInput).value("1")).rect();
+        assert!(page.bottom() <= height, "{height}: the page field {page:?} is in the window");
+        assert!(find(&h, dock).is_some() != find(&h, "More options").is_some(), "{height}: the controls are on the rail or in its menu");
+        if height >= 600.0 {
+            let tags = find(&h, "Tags").unwrap();
+            assert!(tags.bottom() <= page.top(), "{height}: every panel button fits");
+            // And shows: a click takes it, which one scrolled out of sight would not.
+            for open in [true, false] {
+                h.hover_at(tags.center());
+                h.run_steps(2);
+                for pressed in [true, false] {
+                    let button = egui::PointerButton::Primary;
+                    h.event(egui::Event::PointerButton { pos: tags.center(), button, pressed, modifiers: egui::Modifiers::NONE });
+                    h.run_steps(2);
+                }
+                assert_eq!(h.state().right.is_some(), open, "{height}: Tags {tags:?} is under the pointer");
+            }
+        }
+    }
+    h.set_size(egui::vec2(1000.0, 480.0));
+    h.run_steps(6);
+    let more = h.query_all_by_label("More options").find(|n| n.rect().left() >= 952.0).expect("on the rail");
+    more.click();
+    h.run_steps(3);
+    h.get_by_label(dock).click();
+    h.run_steps(3);
+    assert!(!h.state().side_panels.rail_on_right(), "the menu's commands work");
 }
 
 /// A PDF with `n` empty 200×300 pt pages.
