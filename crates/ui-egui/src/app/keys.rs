@@ -65,6 +65,9 @@ impl PdfCraftApp {
         {
             self.set_full_screen(ctx, false);
         }
+        if !page_takes_escape {
+            self.escape_leaves_mode(ctx);
+        }
         if let Some(i) = self.active {
             if page_chords && chords {
                 self.select_all_keys(i, ctx);
@@ -94,6 +97,30 @@ impl PdfCraftApp {
 }
 
 impl PdfCraftApp {
+    /// Typage: Esc with nothing left to close on the page puts the tool down for the Select arrow,
+    /// and leaves Edit a PDF or Prepare a form. What is selected, being drawn or typed goes first,
+    /// one step per press. The Hand stays: it is a way to read, not a mode to leave.
+    fn escape_leaves_mode(&mut self, ctx: &egui::Context) {
+        let Some(view) = self.active.and_then(|i| self.views.get(i)) else { return };
+        let idle = view.nothing_in_hand() && !self.typst_draft.is_open() && !self.all_tools_full && !ctx.egui_wants_keyboard_input();
+        // A drag let go in the same frame is still its tool's.
+        if !idle || ctx.input(|i| i.pointer.any_down() || i.pointer.any_released()) {
+            return;
+        }
+        let editing = self.mode == Mode::Edit || self.quick_tool == QuickTool::EditText;
+        let tool = !matches!(self.quick_tool, QuickTool::Select | QuickTool::Hand);
+        if !(editing || tool || self.is_preparing()) || !self.page_keys.take(ctx, egui::Key::Escape) {
+            return;
+        }
+        if editing {
+            self.left = LeftPanel::AllTools;
+            self.enter_mode(Mode::AllTools);
+        } else if !tool {
+            self.left = LeftPanel::AllTools;
+        }
+        self.quick_tool = QuickTool::Select;
+    }
+
     /// ⌘A selects all of the document or the page grid, unless a text field or overlay owns the
     /// keyboard.
     fn select_all_keys(&mut self, i: usize, ctx: &egui::Context) {

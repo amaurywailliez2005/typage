@@ -222,6 +222,23 @@ impl DocView {
             || self.find.as_ref().is_some_and(|f| !f.in_panel)
     }
 
+    /// Typage: nothing on the pages is selected, being drawn or typed, so Esc has nothing of
+    /// theirs to close.
+    pub(crate) fn nothing_in_hand(&self) -> bool {
+        let selected = self.objects.count() > 0
+            || self.content.selected.is_some()
+            || self.comments.selected.is_some()
+            || self.prepare.selected.is_some()
+            || self.links.selected.is_some();
+        let open = self.line_editor.is_some()
+            || self.content.draft.is_some()
+            || self.fill_text.is_some()
+            || self.image_selection.as_ref().is_some_and(|s| s.crop.is_some())
+            || !self.measure.points.is_empty();
+        let drawing = self.comments.gesture.is_some();
+        !(selected || open || drawing || self.organize || self.escape_closes_something())
+    }
+
     /// Next page (`true`) or previous page. In two-page view this moves a whole spread: the other
     /// page of the spread is already on screen, so stepping to it wouldn't move the view (#70).
     pub fn step_page(&mut self, forward: bool) {

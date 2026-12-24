@@ -647,6 +647,35 @@ fn a_picture_for_a_native_edit_paste_with_a_context_menu_open_lands_on_the_page(
     assert_eq!(can_undo(&h, 0).as_deref(), Some("Add image"), "the picture landed on the page");
 }
 
+/// Typage: Esc deselects first, then leaves Edit a PDF for the arrow.
+#[test]
+fn escape_leaves_editing_for_the_arrow_once_nothing_is_selected() {
+    use pdfcraft_ui_egui::{Mode, QuickTool};
+    let mut h = harness();
+    h.state_mut().mode = Mode::Edit;
+    h.state_mut().quick_tool = QuickTool::EditText;
+    h.run_steps(2);
+    marquee(&mut h);
+    h.key_press(Key::Escape);
+    h.run_steps(3);
+    assert!(h.query_by_label("3 objects selected").is_none());
+    assert_eq!(h.state().quick_tool, QuickTool::EditText, "one step per press");
+    h.key_press(Key::Escape);
+    h.run_steps(3);
+    assert_eq!((h.state().mode, h.state().quick_tool), (Mode::AllTools, QuickTool::Select));
+    h.state_mut().quick_tool = QuickTool::Hand;
+    h.key_press(Key::Escape);
+    h.run_steps(3);
+    assert_eq!(h.state().quick_tool, QuickTool::Hand, "the hand is not a mode");
+    for tool in [QuickTool::Typst, QuickTool::Link, QuickTool::Crop, QuickTool::Redact] {
+        h.state_mut().quick_tool = tool;
+        h.run_steps(2);
+        h.key_press(Key::Escape);
+        h.run_steps(3);
+        assert_eq!(h.state().quick_tool, QuickTool::Select);
+    }
+}
+
 fn left_of(h: &Harness<'static, PdfCraftApp>, text: &str) -> f64 {
     objects(h).iter().find(|o| o.text.as_deref() == Some(text)).unwrap().rect[0]
 }
