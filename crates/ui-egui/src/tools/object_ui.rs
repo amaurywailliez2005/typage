@@ -302,7 +302,13 @@ fn single(view: &DocView, page: usize) -> Option<ObjectTarget> {
 fn leave_single(view: &mut DocView) {
     view.content.selected = None;
     view.image_selection = None;
-    view.line_editor = None;
+    // What was typed in the open paragraph is kept, as a click on another paragraph keeps it.
+    if let Some(ed) = view.line_editor.take()
+        && let Some(edit) = crate::edit_text_ui::finished_edit(ed.clone())
+    {
+        view.applied_editor = Some(ed);
+        view.pending_edit = Some(edit);
+    }
     view.block_drag = None;
 }
 

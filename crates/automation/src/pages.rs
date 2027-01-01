@@ -182,6 +182,25 @@ impl Automation {
         Ok(pages.iter().map(|p| (*p, results.get(p).cloned().unwrap_or_else(|| Err("text extraction returned no result".into())))).collect())
     }
 
+    /// Typage: the words of a text, or of a document's pages, a dictionary doesn't know.
+    pub(crate) fn spell_check(&self, a: &Args) -> Result<Value> {
+        let dic = self.resolve(a.str("dictionary")?, false)?;
+        let aff = self.resolve(&dic.with_extension("aff").to_string_lossy(), false)?;
+        let read = |p: &std::path::Path| crate::read_input(p).map(|b| String::from_utf8_lossy(&b).into_owned());
+        let dictionary = pdfcraft_spell::Dictionary::read(&read(&aff)?, &read(&dic)?)
+            .ok_or_else(|| failed("this is not a dictionary that can be read: a .dic file with its .aff file beside it is needed"))?;
+        let text = a.str("text")?;
+        let suggest = a.opt_bool("suggest")?.unwrap_or(true);
+        let mut unknown: Vec<&str> = pdfcraft_spell::words(text, false).into_iter().map(|r| &text[r]).filter(|w| !dictionary.correct(w)).collect();
+        unknown.sort_unstable();
+        unknown.dedup();
+        let more = unknown.len() > 200;
+        unknown.truncate(200);
+        let words: Vec<Value> =
+            unknown.into_iter().map(|w| json!({ "word": w, "suggestions": if suggest { dictionary.suggest(w) } else { Vec::new() } })).collect();
+        Ok(json!({ "unknown": words, "truncated": more }))
+    }
+
     pub(crate) fn text_word_count(&self, a: &Args) -> Result<Value> {
         use pdfcraft_engine::word_count::{self, Counts, Options};
         let doc = self.doc_to_copy(a)?;

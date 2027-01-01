@@ -12,10 +12,11 @@ impl Automation {
             settings.dpi = d.clamp(72.0, 600.0) as f32;
         }
         if let Some(l) = a.opt_str("language")? {
-            if !pdfcraft_engine::ocr::LANGUAGES.iter().any(|x| x.0 == l) {
+            let languages = pdfcraft_engine::ocr::languages();
+            if !languages.iter().any(|x| x.0 == l) {
                 return Err(ToolError::InvalidArgs(format!(
                     "unsupported language {l:?} (supported: {})",
-                    pdfcraft_engine::ocr::LANGUAGES.iter().map(|(c, _)| *c).collect::<Vec<_>>().join(", ")
+                    languages.iter().map(|(c, _)| c.as_str()).collect::<Vec<_>>().join(", ")
                 )));
             }
             settings.language = l.into();
@@ -24,8 +25,9 @@ impl Automation {
             settings.engine = match e.trim().to_ascii_lowercase().as_str() {
                 "ocrs" => EngineChoice::Ocrs,
                 "tesseract" => EngineChoice::Tesseract,
+                "windows" => EngineChoice::Windows,
                 "auto" | "automatic" | "ensemble" => EngineChoice::Auto,
-                other => return Err(ToolError::InvalidArgs(format!("unsupported engine {other:?} (ocrs, tesseract or auto)"))),
+                other => return Err(ToolError::InvalidArgs(format!("unsupported engine {other:?} (ocrs, windows, tesseract or auto)"))),
             };
         }
         settings.strategy = match a.opt_str("strategy")? {
@@ -522,7 +524,7 @@ impl Automation {
     pub(crate) fn ocr_status(&self) -> Result<Value> {
         use pdfcraft_engine::ocr;
         let dirs: Vec<String> = ocr::Models::search_dirs().iter().map(|d| d.to_string_lossy().into_owned()).collect();
-        let langs: Vec<Value> = ocr::LANGUAGES.iter().map(|(c, n)| json!({ "code": c, "name": n })).collect();
+        let langs: Vec<Value> = ocr::languages().iter().map(|(c, n)| json!({ "code": c, "name": n })).collect();
         let engines: Vec<Value> = ocr::engines_status()
             .iter()
             .map(|e| {

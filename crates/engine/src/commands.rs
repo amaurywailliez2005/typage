@@ -212,6 +212,8 @@ pub const COMMANDS: &[CommandSpec] = &[
     // takes ⌘H to hide the app, and Ctrl+H is Read mode on Windows and Linux (as in Acrobat).
     c("edit.replace", "Replace…", EDIT, Some(Shortcut::cmd_shift("H")), Modification, "replace"),
     c("edit.advanced_search", "Advanced search…", EDIT, Some(Shortcut::cmd_shift("F")), Document, "search"),
+    c("edit.spelling", "Check spelling while typing", EDIT, None, Nothing, "languages"),
+    c("edit.add_dictionary", "Add a dictionary…", EDIT, None, Nothing, "book-open"),
     c("view.palette", "Find tools and commands…", VIEW, Some(Shortcut::cmd("K")), Nothing, "search"),
     // Page display: View ▸ Page display and the rail's button list the base layouts as radios and
     // continuous scrolling as a checkbox, so `menu = None` keeps them out of the generated menus.
@@ -220,6 +222,9 @@ pub const COMMANDS: &[CommandSpec] = &[
     c("view.layout.two_up", "Two-page view", None, None, Document, "columns-2"),
     c("view.continuous", "Continuous scrolling", None, None, Document, "arrow-up-down"),
     c("view.page_gaps", "Show gaps between pages", None, None, Document, "arrow-up-down"),
+    // Typage: the grid over the pages, and the magnifier a long press opens.
+    c("view.grid", "Show grid", None, Some(Shortcut::cmd("U")), Document, "layout-grid"),
+    c("view.loupe", "Magnifier on long press", None, None, Document, "zoom-in"),
     c("view.layout.cover", "Show cover page in two-page view", None, None, TwoPageView, "bookmark"),
     // Acrobat's view modes, a page display and a zoom at once (the rail's Page display menu).
     c("view.fit_width_scrolling", "Fit to width scrolling", None, None, Document, "arrow-left-right"),
@@ -305,6 +310,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     c("comment.polyline", "Draw connected lines", None, None, Annotate, "spline"),
     c("comment.cloud", "Draw a cloud", None, None, Annotate, "cloud"),
     c("comment.callout", "Add a callout", None, None, Annotate, "message-square-quote"),
+    c("comment.image", "Add a picture as a comment…", None, None, Annotate, "image"),
     c("comment.caret", "Insert text", None, None, Annotate, "message-square-text"),
     c("comment.replace", "Replace text", None, None, Annotate, "replace"),
     c("comment.attach", "Attach a file", None, None, Annotate, "paperclip"),
@@ -357,6 +363,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     c("form.add.list", "Add a list box", None, None, Modification, "list"),
     c("form.add.button", "Add a button", None, None, Modification, "square"),
     c("form.add.image", "Add an image field", None, None, Modification, "image"),
+    c("form.add.file", "Add a file field", None, None, Modification, "paperclip"),
     c("form.add.date", "Add a date field", None, None, Modification, "clock-3"),
     c("form.add.signature", "Add a digital signature field", None, None, Modification, "signature"),
     c("sign.digital", "Digitally sign", None, None, Document, "signature"),
@@ -427,6 +434,8 @@ pub const COMMANDS: &[CommandSpec] = &[
     c("page.duplicate", "Duplicate pages", PAGES, None, Assembly, "copy-plus"),
     c("page.reverse", "Reverse pages", PAGES, None, Assembly, "arrow-up-down"),
     c("page.crop", "Crop pages", PAGES, None, Assembly, "crop"),
+    c("page.crop_all", "Crop all pages like this one", PAGES, None, Assembly, "crop"),
+    c("page.trim_margins", "Remove white margins", PAGES, None, Assembly, "crop"),
     c("page.boxes", "Set page boxes…", PAGES, None, Assembly, "square-dashed-mouse-pointer"),
     c("page.insert", "Insert pages from file…", PAGES, None, Assembly, "file-input"),
     c("page.replace", "Replace pages…", PAGES, None, Assembly, "replace"),

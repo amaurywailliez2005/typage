@@ -112,6 +112,14 @@ impl Automation {
             Some(_) => self.pages(a, "pages")?,
             None => (0..n).collect(),
         };
+        if a.opt_bool("trim_margins")?.unwrap_or(false) {
+            let edit = doc
+                .trim_margins(&pages, a.opt_num("keep")?.unwrap_or(8.0).max(0.0))
+                .ok_or_else(|| ToolError::Failed("these pages have no white margin to remove".into()))?;
+            let mut out = self.apply(a, edit)?;
+            out["page_sizes"] = json!(self.doc(a)?.info.pages.iter().map(|p| [p.width, p.height]).collect::<Vec<_>>());
+            return Ok(out);
+        }
         let which = match a.opt_str("box")? {
             None => PageBox::Crop,
             Some(b) => PageBox::from_name(b).ok_or_else(|| ToolError::InvalidArgs(format!("unknown box {b:?}")))?,

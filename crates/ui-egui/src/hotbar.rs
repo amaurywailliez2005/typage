@@ -268,6 +268,14 @@ fn core_tool_buttons(ui: &mut egui::Ui, app: &mut PdfCraftApp, cell: f32, popup_
                     ui.close();
                 }
             }
+            // Typage: a picture as a comment, on the page or inside the selected callout.
+            if g == 0 {
+                ui.separator();
+                if ui.button(tl!("Add a picture as a comment…")).clicked() {
+                    app.execute("comment.image");
+                    ui.close();
+                }
+            }
         });
     }
     // Edit text & images, while the Edit workspace is open (Acrobat's Edit toolbar)

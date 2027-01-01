@@ -210,6 +210,10 @@ impl PdfCraftApp {
         v["typst_wrap_cm"] = serde_json::json!(self.typst_wrap_cm);
         v["typst_prefs"] = self.typst_prefs.to_json();
         v["magnet"] = serde_json::json!(self.magnet);
+        v["watermark_presets"] = crate::marks_ui::presets_to_json(&self.watermark_presets);
+        v["spelling"] = serde_json::json!(self.spelling);
+        v["loupe"] = serde_json::json!(self.loupe);
+        v["page_grid"] = serde_json::json!({ "on": self.page_grid, "mm": self.page_grid_mm });
         // Typage: the keyboard shortcuts the person chose (Help ▸ Keyboard shortcuts).
         v["shortcuts"] = self.keymap.to_json();
         v.to_string()
@@ -272,6 +276,11 @@ impl PdfCraftApp {
         self.typst_prefs = crate::tools::typst_panel::TypstPrefs::from_json(&v["typst_prefs"]);
         pdfcraft_engine::typst::set_leading(self.typst_prefs.line_spacing);
         self.magnet = v["magnet"].as_bool().unwrap_or(true);
+        self.watermark_presets = crate::marks_ui::presets_from_json(&v["watermark_presets"]);
+        self.spelling = v["spelling"].as_bool().unwrap_or(true);
+        self.loupe = v["loupe"].as_bool().unwrap_or(true);
+        self.page_grid = v["page_grid"]["on"].as_bool().unwrap_or(false);
+        self.page_grid_mm = v["page_grid"]["mm"].as_f64().filter(|mm| mm.is_finite()).map_or(5.0, |mm| (mm as f32).clamp(1.0, 100.0));
         self.typst_wrap_cm = v["typst_wrap_cm"].as_f64().filter(|w| w.is_finite()).map_or(DEFAULT_WRAP_CM, |w| (w as f32).clamp(MIN_WRAP_CM, MAX_WRAP_CM));
         if v.get("shortcuts").is_some() {
             self.keymap = std::sync::Arc::new(crate::keymap::Keymap::from_json(&v["shortcuts"], cfg!(target_os = "macos")));

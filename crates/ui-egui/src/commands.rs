@@ -323,6 +323,10 @@ impl PdfCraftApp {
                     self.set_active_page_gaps(!view.show_page_gaps);
                 }
             }
+            "view.grid" => self.page_grid = !self.page_grid,
+            "edit.spelling" => self.spelling = !self.spelling,
+            "edit.add_dictionary" => self.add_dictionary_dialog(),
+            "view.loupe" => self.loupe = !self.loupe,
             "view.layout.cover" => {
                 if let Some(i) = active {
                     let v = &mut self.views[i];
@@ -451,6 +455,30 @@ impl PdfCraftApp {
                     v.organize = false;
                 }
                 self.notify_tr("Drag a rectangle on a page to crop it; double-click a page for Set Page Boxes");
+            }
+            "comment.image" => self.add_image_comment_dialog(),
+            "page.crop_all" => {
+                self.crop_offer = None;
+                if let Some((i, id)) = self.active_ids()
+                    && let Some(edit) = self.session.get(id).and_then(|d| d.crop_all_like(self.views[i].current))
+                {
+                    self.apply_edit(edit);
+                }
+            }
+            // Two or more selected pages, otherwise the whole document.
+            "page.trim_margins" => {
+                self.crop_offer = None;
+                if let Some((_, id)) = self.active_ids()
+                    && let Some(doc) = self.session.get(id)
+                {
+                    let pages = if targets.len() >= 2 { targets } else { (0..doc.info.pages.len()).collect() };
+                    match doc.trim_margins(&pages, 8.0) {
+                        Some(edit) => {
+                            self.apply_edit(edit);
+                        }
+                        None => self.notify_tr("These pages have no white margin to remove"),
+                    }
+                }
             }
             "page.boxes" => {
                 self.boxes_draft.seeded = None;

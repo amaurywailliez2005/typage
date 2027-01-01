@@ -210,6 +210,8 @@ pub struct Watermark {
     pub behind: bool,
     /// Offset of the centre from the page centre, in points (right, up).
     pub offset: [f64; 2],
+    /// Repeat it all over the page instead of drawing it once.
+    pub tile: bool,
 }
 
 impl Watermark {
@@ -236,6 +238,7 @@ impl Default for Watermark {
             rotation: 45.0,
             behind: false,
             offset: [0.0; 2],
+            tile: false,
         }
     }
 }
@@ -289,6 +292,28 @@ pub(crate) fn add_picture_resource(doc: &mut Document, page: &pdfcraft_model::Pa
     res.set(b"XObject".to_vec(), Object::Dict(xo));
     doc.update_dict(page.obj, |d| d.set(b"Resources".to_vec(), Object::Dict(res)))?;
     Ok(())
+}
+
+/// Where the copies of a repeated mark go, from the page centre: a grid in the mark's own direction
+/// that covers a page of `page` size, each cell `cell` wide and high, every other row shifted half a
+/// cell. At most a few hundred copies.
+pub(crate) fn tiles(page: (f64, f64), cell: (f64, f64), rotation: f64) -> Vec<[f64; 2]> {
+    const MOST: f64 = 12.0;
+    let reach = page.0.hypot(page.1) / 2.0;
+    let (dx, dy) = (cell.0.max(reach / MOST), cell.1.max(reach / MOST));
+    let (s, c) = rotation.to_radians().sin_cos();
+    let (cols, rows) = ((reach / dx).ceil() as i32, (reach / dy).ceil() as i32);
+    let mut out = Vec::new();
+    for row in -rows..=rows {
+        for col in -cols..=cols {
+            let (x, y) = ((f64::from(col) + if row % 2 == 0 { 0.0 } else { 0.5 }) * dx, f64::from(row) * dy);
+            let at = [x * c - y * s, x * s + y * c];
+            if at[0].abs() <= page.0 / 2.0 + dx / 2.0 && at[1].abs() <= page.1 / 2.0 + dx / 2.0 {
+                out.push(at);
+            }
+        }
+    }
+    out
 }
 
 /// Values tokens need that come from outside the document.

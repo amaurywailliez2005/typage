@@ -784,8 +784,9 @@ pub(crate) fn editor(ctx: &egui::Context, keys: PageKeys, view: &mut DocView, in
                     .id(input)
                     .show(ui);
                 crate::edit_text_ui::narrow_double_click(ui, input, &t.text, &output);
-                let resp = output.response;
-                if let Some(cursor) = output.cursor_range {
+                let cursor = output.cursor_range;
+                let resp = crate::tools::spell_ui::mark(ui, &mut t.text, output, false);
+                if let Some(cursor) = cursor {
                     let chars = cursor.as_sorted_char_range();
                     let byte = |index: usize| t.text.char_indices().nth(index).map_or(t.text.len(), |(at, _)| at);
                     t.selection = Some(byte(chars.start.into())..byte(chars.end.into()));
@@ -795,7 +796,7 @@ pub(crate) fn editor(ctx: &egui::Context, keys: PageKeys, view: &mut DocView, in
                     crate::edit_text_ui::follow_typing(ui.ctx(), input, &before, &t.text, &mut [&mut t.style.aligns]);
                 }
                 // The editor has no visible label; name it for assistive tech.
-                resp.response.clone().accessible_name(tl!("Added text"));
+                resp.clone().accessible_name(tl!("Added text"));
                 if t.focus {
                     resp.request_focus();
                     if let Some(range) = &t.selection {
@@ -968,6 +969,46 @@ impl crate::PdfCraftApp {
                 let target = self.active_ids().map(|(_, id)| id);
                 self.ask_one(crate::pickers::Ask::File(dialog), target, read);
             }
+        }
+    }
+
+    /// Typage: choose a picture and put it on the page as a comment: in the selected callout or text
+    /// box when there is one, otherwise in the middle of the page shown.
+    pub fn add_image_comment_dialog(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.pick_image(tl!("Choose an image"), |app, name, bytes| app.add_image_comment(name, bytes));
+        #[cfg(target_arch = "wasm32")]
+        self.notify_tr("Adding images arrives on the web with image file pickers");
+    }
+
+    /// Add image `bytes` as a comment (see [`Self::add_image_comment_dialog`]). In a callout or a
+    /// text box both are selected after, so they move together.
+    pub fn add_image_comment(&mut self, name: String, bytes: Vec<u8>) {
+        let Some((i, id)) = self.active_ids() else { return };
+        let Some(doc) = self.session.get(id) else { return };
+        let frame = self.views[i].comments.selected.and_then(|(page, index)| {
+            let a = doc.info.annotations.iter().find(|a| a.page == page && a.index == index && a.subtype == "FreeText")?;
+            Some((page, index, a.text_box.unwrap_or(a.rect).map(f64::from)))
+        });
+        let page = frame.map_or(self.views[i].current, |f| f.0);
+        let Some(info) = doc.info.pages.get(page) else { return };
+        let rect = match frame {
+            Some((_, _, [x0, y0, x1, y1])) if x1 - x0 > 12.0 && y1 - y0 > 12.0 => [x0 + 3.0, y0 + 3.0, x1 - 3.0, y1 - 3.0],
+            _ => {
+                let c = info.view_to_user(info.width / 2.0, info.height / 2.0).map(f64::from);
+                [c[0], c[1], c[0], c[1]]
+            }
+        };
+        let author = self.comment_prefs.author.clone();
+        let file = pdfcraft_engine::MarkFile { name: name.clone(), bytes: std::sync::Arc::new(bytes), page: 0 };
+        let last = |app: &Self| app.session.get(id).and_then(|d| d.info.annotations.iter().filter(|a| a.page == page).map(|a| a.index).max());
+        let before = last(self);
+        if self.apply_edit(Edit::AddCustomStamp { page, rect, name, file, author, line: None }) {
+            let added = last(self).filter(|n| Some(*n) != before);
+            self.quick_tool = crate::QuickTool::Select;
+            let comments = &mut self.views[i].comments;
+            comments.selected = added.map(|n| (page, n));
+            comments.also = frame.map(|(p, n, _)| (p, n)).into_iter().collect();
         }
     }
 

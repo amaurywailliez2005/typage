@@ -475,6 +475,7 @@ impl Automation {
             "list" => NewField::List { options: options()?, multi: a.opt_bool("multi_select")?.unwrap_or(false) },
             "button" => NewField::Button { caption: a.opt_str("caption")?.unwrap_or("").to_owned() },
             "image" => NewField::Image,
+            "file" => NewField::File { caption: a.opt_str("caption")?.unwrap_or("Attach a file…").to_owned() },
             "signature" => NewField::Signature,
             t => return Err(ToolError::InvalidArgs(format!("unknown field type {t:?}"))),
         };

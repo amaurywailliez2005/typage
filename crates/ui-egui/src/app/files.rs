@@ -489,6 +489,52 @@ impl PdfCraftApp {
         self.notify_tr("Attaching files is not available on the web yet");
     }
 
+    /// Typage: a file field was clicked: choose a file, attach it to the document and show its name
+    /// on the field's button, in one step.
+    pub fn attach_to_field(&mut self, id: DocId, field: &str) {
+        if !self.session.get(id).is_some_and(pdfcraft_engine::Document::allows_modification) {
+            self.notify_tr("This document's permissions don't allow attaching files");
+            return;
+        }
+        // Tests and automation never see a native dialog.
+        if let Some(path) = self.save_override.clone() {
+            self.attach_file_to_field(std::path::Path::new(&path), field);
+            return;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let dialog = rfd::AsyncFileDialog::new().set_title(tl!("Attach a file").to_string());
+            let field = field.to_string();
+            self.ask_one(pickers::Ask::File(dialog), Some(id), move |app, path| app.attach_file_to_field(&path, &field));
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = field;
+            self.notify_tr("Attaching files is not available on the web yet");
+        }
+    }
+
+    /// Attach the file at `path` to the active document, as the answer to the file field `field`.
+    pub fn attach_file_to_field(&mut self, path: &std::path::Path, field: &str) {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let bytes = match std::fs::read(path) {
+            Ok(b) => b,
+            Err(e) => {
+                self.notify_fmt("Couldn't read {name}: {e}", &[("name", &name), ("e", &e.to_string())]);
+                return;
+            }
+        };
+        let mime = pdfcraft_engine::mime_for_name(&name).map(str::to_string);
+        let shown = pdfcraft_engine::FieldChange { name: field.to_string(), caption: Some(name.clone()), ..Default::default() };
+        let edits = vec![
+            pdfcraft_engine::Edit::AddAttachment { name, bytes, description: Some(field.to_string()), mime },
+            pdfcraft_engine::Edit::ApplyScriptChanges { changes: vec![shown] },
+        ];
+        if self.apply_edit(pdfcraft_engine::Edit::Batch { label: "Attach a file".into(), edits }) {
+            self.choose_right_panel(Some(RightPanel::Attachments));
+        }
+    }
+
     /// Attach the file at `path` to the active document (document level: the Attachments
     /// panel, not a paper-clip comment on a page).
     pub fn attach_file(&mut self, path: &std::path::Path) {

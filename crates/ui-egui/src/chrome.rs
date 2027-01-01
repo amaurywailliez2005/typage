@@ -350,7 +350,14 @@ pub fn tab_strip(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                     }
                     if !app.views.is_empty() {
                         let split = icons::button(ui, "columns-2", button, app.panes.split.is_some(), tl!("Two PDFs side by side"));
-                        egui::Popup::menu(&split).show(|ui| beside_menu(app, ui));
+                        // A click splits and goes back, as the rail's button; a right-click chooses.
+                        let split = split.on_hover_text(tl!("Right-click to choose which PDF"));
+                        if split.clicked() {
+                            // From Home, the document shown last comes back first.
+                            app.active = app.active.or_else(|| app.pane_front(Place::Main)).or_else(|| app.tabs_in(Place::Main).first().copied());
+                            app.split_in_one_click();
+                        }
+                        egui::Popup::context_menu(&split).id(split.id.with("beside_menu")).show(|ui| beside_menu(app, ui));
                     }
                 });
             });
@@ -394,7 +401,7 @@ fn combine_tab(app: &mut PdfCraftApp, ui: &mut egui::Ui, t: &Tokens, cap: Option
     }
 }
 
-/// Typage: the title bar's split view button: which document goes beside the one shown, and,
+/// Typage: the right-click menu of the title bar's split view button: which document goes beside the one shown, and,
 /// while split, how the two lie and back to one.
 fn beside_menu(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     let front = app.pane_front(Place::Main).or_else(|| app.tabs_in(Place::Main).first().copied());

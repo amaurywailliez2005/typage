@@ -59,6 +59,11 @@ pub enum NewField {
     },
     /// An image field: an icon-only push button that asks for a picture when clicked.
     Image,
+    /// Typage: a file field: a push button that asks for a file to attach to the document, and then
+    /// shows its name.
+    File {
+        caption: String,
+    },
     Signature,
 }
 
@@ -73,6 +78,7 @@ impl NewField {
             NewField::List { .. } => "List Box",
             NewField::Button { .. } => "Button",
             NewField::Image => "Image",
+            NewField::File { .. } => "File",
             NewField::Signature => "Signature",
         }
     }

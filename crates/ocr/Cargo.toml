@@ -23,5 +23,10 @@ thiserror.workspace = true
 # The page image is handed to the external tesseract process as a PNG.
 craft-image-codecs = { workspace = true }
 
+[target.'cfg(windows)'.dependencies]
+# Windows' own text recognition (src/windows_ocr.rs) through its safe WinRT bindings. The version
+# already in the tree (apps/pdfcraft); this adds the namespaces it needs.
+windows = { version = "0.62", default-features = false, features = ["std", "Globalization", "Graphics_Imaging", "Media_Ocr", "Storage_Streams"] }
+
 [dev-dependencies]
 tempfile = "3.27"

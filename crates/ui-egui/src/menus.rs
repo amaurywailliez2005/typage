@@ -151,6 +151,9 @@ const EDIT: &[&str] = &[
     "edit.replace",
     "edit.advanced_search",
     SEP,
+    "edit.spelling",
+    "edit.add_dictionary",
+    SEP,
     "edit.column_select",
     "edit.snapshot",
     SEP,
@@ -171,6 +174,9 @@ const DISPLAY: &[&str] = &[
     SEP,
     "view.fit_width_scrolling",
     "view.fit_one_page",
+    SEP,
+    "view.grid",
+    "view.loupe",
 ];
 const THEMES: &[&str] = &["view.theme.system", "view.theme.light", "view.theme.dark"];
 const PANES: &[&str] = &["view.side_panel", "view.tools_pane", "view.split"];
@@ -193,6 +199,8 @@ const PAGES: &[&str] = &[
     "page.reverse",
     SEP,
     "page.crop",
+    "page.crop_all",
+    "page.trim_margins",
     "page.boxes",
     "page.number",
     "page.properties",
@@ -529,6 +537,9 @@ impl PdfCraftApp {
             "view.layout.two_up" => Some(view.is_some_and(|v| v.layout == PageLayout::TwoUp)),
             "view.continuous" => Some(view.is_some_and(|v| v.continuous())),
             "view.page_gaps" => Some(view.is_some_and(|v| v.show_page_gaps)),
+            "view.grid" => Some(self.page_grid),
+            "view.loupe" => Some(self.loupe),
+            "edit.spelling" => Some(self.spelling),
             "view.layout.cover" => Some(view.is_some_and(|v| v.cover)),
             "view.full_screen" => Some(self.full_screen),
             "view.read_mode" => Some(self.mode == crate::Mode::Read),

@@ -1533,7 +1533,7 @@ fn toolbar(app: &mut PdfCraftApp, ui: &mut egui::Ui, n: &mut Intents) {
 
 /// A language code's dropdown text: its name and its code ("English (en)").
 fn language_name(code: &str) -> String {
-    pdfcraft_engine::ocr::LANGUAGES.iter().find(|l| l.0 == code).map_or_else(|| code.to_owned(), |l| format!("{} ({})", l.1, l.0))
+    pdfcraft_engine::ocr::languages().iter().find(|l| l.0 == code).map_or_else(|| code.to_owned(), |l| format!("{} ({})", l.1, l.0))
 }
 
 /// The Engine dropdown's text.
@@ -1542,6 +1542,7 @@ fn engine_label(engine: EngineChoice) -> &'static str {
         EngineChoice::Auto => tl!("Automatic"),
         EngineChoice::Ocrs => "ocrs",
         EngineChoice::Tesseract => "Tesseract",
+        EngineChoice::Windows => "Windows",
     }
 }
 
@@ -1561,7 +1562,12 @@ fn strategy_label(strategy: MergeStrategy) -> &'static str {
 fn engine_combo(ui: &mut egui::Ui, engine: &mut EngineChoice, strategy: &mut MergeStrategy) {
     ocr_ui::keep_asking_while_probing(ui.ctx());
     craft_ui::ComboBox::from_id_salt("ocr-verify-engine").width(120.0).selected_text(engine_label(*engine)).show_ui(ui, |ui| {
-        for (choice, label) in [(EngineChoice::Auto, tl!("Automatic")), (EngineChoice::Ocrs, "ocrs"), (EngineChoice::Tesseract, "Tesseract")] {
+        for (choice, label) in [
+            (EngineChoice::Auto, tl!("Automatic")),
+            (EngineChoice::Ocrs, "ocrs"),
+            (EngineChoice::Windows, "Windows"),
+            (EngineChoice::Tesseract, "Tesseract"),
+        ] {
             let why = pdfcraft_engine::ocr::engine_unavailable_reason(choice);
             let resp = ui.add_enabled(why.is_none(), egui::Button::selectable(*engine == choice, label));
             let clicked = resp.clicked();
@@ -1573,6 +1579,7 @@ fn engine_combo(ui: &mut egui::Ui, engine: &mut EngineChoice, strategy: &mut Mer
                     resp.on_hover_text(match choice {
                         EngineChoice::Auto => tl!("Both engines, combined as the Strategy says"),
                         EngineChoice::Ocrs => tl!("The built-in engine (pure Rust)"),
+                        EngineChoice::Windows => tl!("The text recognition that comes with Windows; it reads accents"),
                         EngineChoice::Tesseract => tl!("The tesseract program, run as an external process"),
                     });
                 }

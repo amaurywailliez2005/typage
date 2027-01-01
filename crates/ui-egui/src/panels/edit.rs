@@ -141,6 +141,14 @@ pub(super) fn edit_panel(app: &mut PdfCraftApp, ui: &mut egui::Ui, t: &Tokens, g
     }
     select_section(app, ui);
     ui.add(widgets::checkbox(&mut app.magnet, tl!("Alignment guides"))).on_hover_text(tl!("What you drag catches on the edges and middle of what is around it. Hold Alt to move freely."));
+    ui.horizontal(|ui| {
+        let mut grid = app.page_grid;
+        if ui.add(widgets::checkbox(&mut grid, tl!("Grid"))).on_hover_text(tl!("Shows a grid over the pages. What you drag settles on it.")).changed() {
+            app.execute("view.grid");
+        }
+        ui.add_enabled(app.page_grid, egui::DragValue::new(&mut app.page_grid_mm).speed(0.5).range(1.0..=100.0).max_decimals(1).suffix(" mm"))
+            .on_hover_text(tl!("Grid step"));
+    });
     ui.add_space(6.0);
     // Format text at the top while text is selected or being added.
     format_section(app, ui, t);

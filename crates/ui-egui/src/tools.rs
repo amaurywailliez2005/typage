@@ -14,6 +14,7 @@ pub mod prepare;
 pub(super) mod redact_ui;
 pub(super) mod replace_ui;
 pub(super) mod sign_ui;
+pub(super) mod spell_ui;
 pub(super) mod stamps_ui;
 pub(super) mod typst_panel;
 pub(super) mod typst_syntax;

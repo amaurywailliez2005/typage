@@ -83,6 +83,10 @@ pub(crate) fn context_menu(
                 });
                 ui.close();
             }
+            if a.subtype == "FreeText" && ui.add_enabled(allowed, egui::Button::new(tl!("Add a picture in the box…"))).clicked() {
+                action = Some(CanvasAction::AddPicture);
+                ui.close();
+            }
             if ui.add_enabled(allowed, egui::Button::new(tl!("Reply"))).clicked() {
                 view.comments.reveal = true;
                 action = Some(CanvasAction::OpenComments);
@@ -204,6 +208,8 @@ pub enum CanvasAction {
     OpenComments,
     /// Comment Properties for (page, index).
     Properties(usize, usize),
+    /// Typage: choose a picture to put in the selected text box or callout.
+    AddPicture,
     /// Give every selected comment this colour.
     Colour(Rgb),
     /// Copy Image: image (page, index in `page_images`) to the clipboard.

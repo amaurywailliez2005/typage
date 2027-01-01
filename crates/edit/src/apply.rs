@@ -2,7 +2,7 @@ use pdfcraft_fonts::shaped_text::{is_thai, thai_refusal, thai_width};
 
 use super::marks::{
     Background, Context, HeaderFooter, MarkKind, MarkText, Watermark, add_picture_resource, bates_start, expand, matrix_number, n, picture, rgb,
-    shrink_matrix,
+    shrink_matrix, tiles,
 };
 use super::place::{
     END, Isolation, add_page_resources, add_resources, begin, check, check_on_top, contents, free_font_name, isolation, page_fonts, page_list, place,
@@ -201,7 +201,17 @@ fn add_watermark_in_place(doc: &mut Document, pages: &[usize], wm: &Watermark, r
         if let Some(src) = &wm.source {
             let mut content = begin(MarkKind::Watermark, "Watermark", page.view_matrix(doc));
             content.push_str(&format!("/PCGS{} gs\n", (opacity * 100.0).round() as i64));
-            content.push_str(&picture(src, (w, h), wm.scale, wm.rotation, wm.offset));
+            if wm.tile {
+                let k =
+                    (w / src.size.0.max(0.01)).min(h / src.size.1.max(0.01)) * if wm.scale.is_finite() && wm.scale > 0.0 { wm.scale } else { 1.0 };
+                let cell = (src.size.0 * k * 1.25, src.size.1 * k * 1.25);
+                for at in tiles((w, h), cell, wm.rotation) {
+                    let offset = [wm.offset[0] + at[0], wm.offset[1] + at[1]];
+                    content.push_str(&format!("q\n{}Q\n", picture(src, (w, h), wm.scale, wm.rotation, offset)));
+                }
+            } else {
+                content.push_str(&picture(src, (w, h), wm.scale, wm.rotation, wm.offset));
+            }
             content.push_str(END);
             add_resources(doc, &page, Some(opacity), None)?;
             add_picture_resource(doc, &page_list(doc)[i].clone(), src)?;
@@ -210,42 +220,53 @@ fn add_watermark_in_place(doc: &mut Document, pages: &[usize], wm: &Watermark, r
             continue;
         }
         let widest = lines.iter().map(|l| thai_width(l, 1.0, helvetica_width)).fold(0.0, f64::max).max(0.01);
-        let size = if wm.font_size > 0.0 { wm.font_size } else { ((w * w + h * h).sqrt() * 0.5 / widest).clamp(6.0, 300.0) };
+        let size =
+            if wm.font_size > 0.0 { wm.font_size } else { ((w * w + h * h).sqrt() * if wm.tile { 0.18 } else { 0.5 } / widest).clamp(6.0, 300.0) };
         let (s, c) = wm.rotation.to_radians().sin_cos();
-        let (cx, cy) = (w / 2.0 + wm.offset[0], h / 2.0 + wm.offset[1]);
-        let mut content = begin(MarkKind::Watermark, "Watermark", page.view_matrix(doc)).into_bytes();
-        content.extend(
-            format!(
-                "/PCGS{} gs\n{} {} {} {} {} {} cm\nBT\n/PCHelv {} Tf\n{}\n",
-                (opacity * 100.0).round() as i64,
-                n(c),
-                n(s),
-                n(-s),
-                n(c),
-                n(cx),
-                n(cy),
-                n(size),
-                rgb(wm.color)
-            )
-            .bytes(),
-        );
         let line_h = size * 1.15;
         let total = line_h * (lines.len() as f64 - 1.0);
-        let mut current = None;
-        for (li, line) in lines.iter().enumerate() {
-            let tw = thai_width(line, size, helvetica_width);
-            thai.show(
-                &mut content,
-                line,
-                -tw / 2.0,
-                total / 2.0 - li as f64 * line_h - size * 0.35,
-                size,
-                "PCHelv",
-                |s| helvetica_width(s, size),
-                &mut current,
+        let cell = (widest * size + size * 2.0, total + size * 3.5);
+        let centres = if wm.tile { tiles((w, h), cell, wm.rotation) } else { vec![[0.0; 2]] };
+        let mut content = begin(MarkKind::Watermark, "Watermark", page.view_matrix(doc)).into_bytes();
+        for at in centres {
+            let (cx, cy) = (w / 2.0 + wm.offset[0] + at[0], h / 2.0 + wm.offset[1] + at[1]);
+            if wm.tile {
+                content.extend_from_slice(b"q\n");
+            }
+            content.extend(
+                format!(
+                    "/PCGS{} gs\n{} {} {} {} {} {} cm\nBT\n/PCHelv {} Tf\n{}\n",
+                    (opacity * 100.0).round() as i64,
+                    n(c),
+                    n(s),
+                    n(-s),
+                    n(c),
+                    n(cx),
+                    n(cy),
+                    n(size),
+                    rgb(wm.color)
+                )
+                .bytes(),
             );
+            let mut current = None;
+            for (li, line) in lines.iter().enumerate() {
+                let tw = thai_width(line, size, helvetica_width);
+                thai.show(
+                    &mut content,
+                    line,
+                    -tw / 2.0,
+                    total / 2.0 - li as f64 * line_h - size * 0.35,
+                    size,
+                    "PCHelv",
+                    |s| helvetica_width(s, size),
+                    &mut current,
+                );
+            }
+            content.extend_from_slice(b"ET\n");
+            if wm.tile {
+                content.extend_from_slice(b"Q\n");
+            }
         }
-        content.extend_from_slice(b"ET\n");
         content.extend_from_slice(END.as_bytes());
         add_resources(doc, &page, Some(opacity), None)?;
         thai.add_to(doc, &page_list(doc)[i])?;

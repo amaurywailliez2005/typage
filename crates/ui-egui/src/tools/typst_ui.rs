@@ -811,8 +811,7 @@ pub(crate) fn body(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens) -> (boo
         .corner_radius(6.0)
         .inner_margin(egui::Margin::symmetric(8, 6))
         .show(ui, |ui| {
-            ui.add(
-                egui::TextEdit::multiline(&mut d.code)
+            let code = egui::TextEdit::multiline(&mut d.code)
                     .id(code_editor_id())
                     .code_editor()
                     .frame(egui::Frame::NONE)
@@ -822,9 +821,9 @@ pub(crate) fn body(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens) -> (boo
                     .desired_width(f32::INFINITY)
                     .char_limit(pdfcraft_engine::typst::MAX_SOURCE)
                     // Typage: Enter validates (below); Shift+Enter goes to the next line.
-                    .return_key(egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::Enter)),
-            )
-            .labelled_by(label.id)
+                    .return_key(egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::Enter))
+                    .show(ui);
+            crate::tools::spell_ui::mark(ui, &mut d.code, code, true).labelled_by(label.id)
         })
         .inner;
     if std::mem::take(&mut d.focus) {

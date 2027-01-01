@@ -37,6 +37,8 @@ pub const TABLE: &[(&str, Class)] = &[
     ("prc", Class::Standalone(0)),
     // Typage: the embedded Typst compiler (no workspace dependency).
     ("typst", Class::Standalone(0)),
+    // Typage: spell checking (no workspace dependency).
+    ("spell", Class::Standalone(0)),
     // L1 object layer
     ("cos", Class::Standalone(1)),
     // L2 core model

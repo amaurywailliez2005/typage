@@ -39,6 +39,8 @@ pub enum EngineChoice {
     Ocrs,
     /// The installed `tesseract` binary, as an external process.
     Tesseract,
+    /// Typage: the recognition that comes with Windows, which reads accents.
+    Windows,
     /// Ensemble: the default engine first, the other one as a secondary when available.
     Auto,
 }
@@ -49,6 +51,7 @@ impl EngineChoice {
     pub fn parse(s: &str) -> EngineChoice {
         match s.trim().to_ascii_lowercase().as_str() {
             "tesseract" => EngineChoice::Tesseract,
+            "windows" => EngineChoice::Windows,
             "auto" | "automatic" | "ensemble" => EngineChoice::Auto,
             _ => EngineChoice::Ocrs,
         }
@@ -60,7 +63,7 @@ impl EngineChoice {
     pub fn default_strategy(self) -> MergeStrategy {
         match self {
             EngineChoice::Auto => MergeStrategy::ConfidenceWeighted,
-            EngineChoice::Ocrs | EngineChoice::Tesseract => MergeStrategy::PrimaryOnly,
+            EngineChoice::Ocrs | EngineChoice::Tesseract | EngineChoice::Windows => MergeStrategy::PrimaryOnly,
         }
     }
 
@@ -69,6 +72,7 @@ impl EngineChoice {
         match self {
             EngineChoice::Ocrs => "ocrs",
             EngineChoice::Tesseract => "tesseract",
+            EngineChoice::Windows => "windows",
             EngineChoice::Auto => "auto",
         }
     }
@@ -515,6 +519,11 @@ pub fn engines_status_for(settings: &OcrSettings) -> Vec<EngineStatus> {
         let _ = settings;
         out.push(EngineStatus { id: "tesseract", available: false, why_not: Some(tesseract_unavailable()), program: None, version: None });
     }
+    // Typage: last, so the two engines every system may have keep their places.
+    if cfg!(windows) {
+        let found = windows_engine().is_some();
+        out.push(EngineStatus { id: "windows", available: found, why_not: (!found).then(windows_unavailable), program: None, version: None });
+    }
     out
 }
 
@@ -552,6 +561,7 @@ pub fn recognizers(settings: &OcrSettings) -> Result<Recognizers, String> {
     let ocrs = cache.ocrs.clone();
     match settings.engine {
         EngineChoice::Ocrs => Ok(Recognizers { primary: ocrs.ok_or_else(models_missing)?, secondary: None }),
+        EngineChoice::Windows => Ok(Recognizers { primary: windows_engine().ok_or_else(windows_unavailable)?, secondary: None }),
         EngineChoice::Tesseract => Ok(Recognizers { primary: tesseract.ok_or_else(tesseract_unavailable)?, secondary: None }),
         EngineChoice::Auto => match (ocrs, tesseract) {
             (Some(p), s) => Ok(Recognizers { primary: p, secondary: s }),
@@ -559,6 +569,42 @@ pub fn recognizers(settings: &OcrSettings) -> Result<Recognizers, String> {
             (None, None) => Err(models_missing()),
         },
     }
+}
+
+/// The recognition that comes with Windows, when it has a language installed.
+fn windows_engine() -> Option<Arc<dyn Recognizer>> {
+    #[cfg(windows)]
+    {
+        // Asked every frame by the dialog: looked up once.
+        static FOUND: std::sync::LazyLock<Option<Arc<dyn Recognizer>>> = std::sync::LazyLock::new(|| {
+            let engine: Arc<dyn Recognizer> = Arc::new(pdfcraft_ocr::windows_ocr::WindowsRecognizer);
+            engine.available().then_some(engine)
+        });
+        FOUND.clone()
+    }
+    #[cfg(not(windows))]
+    None
+}
+
+fn windows_unavailable() -> String {
+    "Windows' text recognition is not available on this computer".into()
+}
+
+/// Every language text can be recognised in here: the built-in engine's, then the ones Windows
+/// reads, as `(code, name)`.
+pub fn languages() -> Vec<(String, String)> {
+    let mut all: Vec<(String, String)> = LANGUAGES.iter().map(|(c, n)| ((*c).to_string(), (*n).to_string())).collect();
+    for l in windows_engine().map(|e| e.languages()).unwrap_or_default() {
+        if all.iter().all(|a| a.0 != l.0) {
+            all.push(l);
+        }
+    }
+    all
+}
+
+/// Whether Windows' recognition reads the language `code` on this computer.
+pub fn windows_reads(code: &str) -> bool {
+    windows_engine().is_some_and(|e| e.languages().iter().any(|(c, _)| c == code))
 }
 
 /// Why Tesseract cannot run, named for the user.
@@ -614,6 +660,7 @@ pub fn engine_unavailable_reason(engine: EngineChoice) -> Option<String> {
     match engine {
         EngineChoice::Ocrs => (!ocrs).then(models_missing),
         EngineChoice::Tesseract => tesseract.err(),
+        EngineChoice::Windows => windows_engine().is_none().then(windows_unavailable),
         EngineChoice::Auto => match (ocrs, tesseract) {
             (true, _) | (false, Ok(())) => None,
             (false, Err(why)) => Some(format!("{}; {why}", models_missing())),

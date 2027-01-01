@@ -9,6 +9,47 @@ use crate::canvas::{DocView, PageXform};
 use crate::page_cursor::Layer;
 use crate::page_pointer::PagePointer;
 
+/// Typage: after a page is cropped by hand, a bar over the pages offers to crop the others like it. It
+/// goes away with the next edit, or when it is closed.
+pub(crate) fn offer(app: &mut crate::PdfCraftApp, index: usize, ui: &egui::Ui, area: Rect) {
+    let Some((id, generation)) = app.crop_offer else { return };
+    if app.views.get(index).is_none_or(|v| v.id != id) {
+        return;
+    }
+    if app.session.get(id).is_none_or(|d| d.edit_generation() != generation || d.info.pages.len() < 2) {
+        app.crop_offer = None;
+        return;
+    }
+    let mut run = None;
+    egui::Area::new(egui::Id::unique("crop-offer"))
+        .order(egui::Order::Foreground)
+        .pivot(egui::Align2::CENTER_BOTTOM)
+        .fixed_pos(area.center_bottom() + egui::vec2(0.0, -18.0))
+        .show(ui.ctx(), |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(tl!("This page is cropped."));
+                    for id in ["page.crop_all", "page.trim_margins"] {
+                        let title = pdfcraft_engine::commands::command(id).map_or(id, |c| c.label);
+                        if ui.button(tl!(title)).clicked() {
+                            run = Some(id);
+                        }
+                    }
+                    if ui.button(tl!("Close")).clicked() {
+                        run = Some("");
+                    }
+                });
+            });
+        });
+    match run {
+        Some("") => app.crop_offer = None,
+        Some(id) => {
+            app.execute(id);
+        }
+        None => {}
+    }
+}
+
 /// A crop rectangle being dragged: (page, start on screen).
 pub type CropDrag = Option<(usize, Pos2)>;
 

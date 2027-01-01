@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use egui::{Align, Layout};
 use pdfcraft_engine::DocId;
-use pdfcraft_engine::ocr::{EngineChoice, LANGUAGES, MergeStrategy, OcrPage, OcrSettings, OutputMode};
+use pdfcraft_engine::ocr::{EngineChoice, MergeStrategy, OcrPage, OcrSettings, OutputMode};
 
 use crate::theme::{self, Tokens};
 use crate::{PdfCraftApp, widgets};
@@ -102,7 +102,7 @@ impl OcrDraft {
     /// Restore from the preferences JSON (`ocr` object); unknown or malformed values keep the
     /// defaults, like every other restored setting.
     pub fn apply_pref(&mut self, v: &serde_json::Value) {
-        if let Some(l) = v["language"].as_str().filter(|l| LANGUAGES.iter().any(|x| x.0 == *l)) {
+        if let Some(l) = v["language"].as_str().filter(|l| pdfcraft_engine::ocr::languages().iter().any(|x| x.0 == *l)) {
             self.language = l.to_string();
         }
         if let Some(e) = v["engine"].as_str() {
@@ -283,22 +283,37 @@ pub(crate) fn body(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens) -> (boo
             group(ui, "Settings", &mut |ui| {
                 egui::Grid::new("ocr-settings").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
                     ui.label(tl!("Document language"));
-                    let name = LANGUAGES.iter().find(|l| l.0 == d.language).map_or("English", |l| l.1);
+                    let languages = pdfcraft_engine::ocr::languages();
+                    let name = languages.iter().find(|l| l.0 == d.language).map_or("English", |l| l.1.as_str());
+                    let before = d.language.clone();
                     craft_ui::ComboBox::from_id_salt("ocr-language").selected_text(tl!(name)).width(220.0).show_ui(ui, |ui| {
-                        for (code, name) in LANGUAGES {
-                            ui.selectable_value(&mut d.language, (*code).to_string(), tl!(*name));
+                        for (code, name) in &languages {
+                            ui.selectable_value(&mut d.language, code.clone(), tl!(name));
                         }
                     });
+                    // The built-in engine reads no accents: another language is Windows' to read.
+                    if d.language != before
+                        && d.engine == EngineChoice::Ocrs
+                        && d.language != "en"
+                        && pdfcraft_engine::ocr::windows_reads(&d.language)
+                    {
+                        d.engine = EngineChoice::Windows;
+                    }
                     ui.end_row();
                     ui.label(tl!("Engine"));
                     let engine_name = match d.engine {
                         EngineChoice::Auto => tl!("Automatic"),
                         EngineChoice::Ocrs => tl!("Built-in"),
                         EngineChoice::Tesseract => tl!("Tesseract"),
+                        EngineChoice::Windows => tl!("Windows"),
                     };
                     craft_ui::ComboBox::from_id_salt("ocr-engine").selected_text(engine_name).width(220.0).show_ui(ui, |ui| {
-                        let choices: [(EngineChoice, &str); 3] =
-                            [(EngineChoice::Auto, "Automatic"), (EngineChoice::Ocrs, "Built-in"), (EngineChoice::Tesseract, "Tesseract")];
+                        let choices: [(EngineChoice, &str); 4] = [
+                            (EngineChoice::Auto, "Automatic"),
+                            (EngineChoice::Ocrs, "Built-in"),
+                            (EngineChoice::Windows, "Windows"),
+                            (EngineChoice::Tesseract, "Tesseract"),
+                        ];
                         for (choice, name) in choices {
                             ui.selectable_value(&mut d.engine, choice, tl!(name));
                         }
@@ -382,7 +397,8 @@ pub(crate) fn body(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens) -> (boo
     keep_asking_while_probing(ui.ctx());
     // The web build has no model files: it downloads the models the first time they're needed.
     #[cfg(target_arch = "wasm32")]
-    let downloading = d.engine != EngineChoice::Tesseract && pdfcraft_engine::ocr::engine_unavailable_reason(EngineChoice::Ocrs).is_some();
+    let downloading = !matches!(d.engine, EngineChoice::Tesseract | EngineChoice::Windows)
+        && pdfcraft_engine::ocr::engine_unavailable_reason(EngineChoice::Ocrs).is_some();
     #[cfg(not(target_arch = "wasm32"))]
     let downloading = false;
     #[cfg(target_arch = "wasm32")]

@@ -26,6 +26,7 @@ pub(super) mod crop;
 mod find;
 pub(super) mod fling;
 pub(super) mod image_pick;
+mod loupe;
 pub(crate) mod magnet;
 mod navigation;
 mod organize;
@@ -681,6 +682,8 @@ pub struct DocView {
     pub(crate) touch: touch::Touch,
     /// Typage: what a drag lines up with.
     pub(crate) magnet: magnet::Magnet,
+    /// Typage: the glass a long press opens.
+    loupe: loupe::Loupe,
     pub(crate) auto_scroll: crate::autoscroll::AutoScroll,
     /// Pages selected in the organize grid or the Pages panel (0-based). Empty means "the current page".
     pub selected: BTreeSet<usize>,
@@ -1179,6 +1182,7 @@ impl DocView {
             pictures: Default::default(),
             block_drag: None,
             magnet: Default::default(),
+            loupe: Default::default(),
             pending_action: None,
             insert_at: None,
             grid_gap: None,
@@ -1950,6 +1954,7 @@ fn draw_pages(
     let mut ptr = PagePointer::read(ui, &resp, modal);
     cancel_on_escape(ui.ctx(), view, &ptr);
     // Typage: a drag catches on what it lines up with, where the last frame drew the pages.
+    loupe::update(ui, view, &ptr, env);
     magnet::pull(view, env.doc, env.info, &mut ptr);
     view.screen_xforms.clear();
     view.router.settle(ptr.any_down, !ptr.edges.is_empty());
@@ -2003,7 +2008,7 @@ fn draw_pages(
         draw_page(ui, view, &mut frame, i);
     }
     let PageFrame {
-        wanted,
+        mut wanted,
         visible_now,
         mut current,
         best_overlap,
@@ -2017,6 +2022,7 @@ fn draw_pages(
         ..
     } = frame;
     crate::forms_ui::hover_moved(view, field_hover);
+    loupe::show(ui, view, env, &mut wanted);
     // A right-click no page took deselects the comment, so the page's menu opens, not the comment's,
     // and with Edit text the picture (one on a page went to that page, `page_input`).
     if resp.secondary_clicked() && !right_clicked {
@@ -3398,7 +3404,15 @@ pub fn document_area(app: &mut PdfCraftApp, index: usize, ui: &mut egui::Ui) {
     let mut scroll = page_scroll_area(
         ui,
         view,
-        &ScrollGeometry { rects: &rects, y_shift, content_w, content_h, avail, middle_gesture, hand: app.quick_tool == QuickTool::Hand },
+        &ScrollGeometry {
+            rects: &rects,
+            y_shift,
+            content_w,
+            content_h,
+            avail,
+            middle_gesture,
+            hand: app.quick_tool == QuickTool::Hand && view.loupe.at.is_none(),
+        },
     );
     let ppp = ui.ctx().pixels_per_point();
     let scale = view.render_scale(ppp);
@@ -3410,6 +3424,8 @@ pub fn document_area(app: &mut PdfCraftApp, index: usize, ui: &mut egui::Ui) {
     // sharp request goes out once the zoom settles.
     let sharp_held = hold_sharp_renders(ui, view, scale);
     view.current_scale_tag = tag;
+    view.loupe.off = !app.loupe;
+    view.magnet.grid_mm = app.page_grid.then_some(app.page_grid_mm);
     let hand = app.quick_tool == QuickTool::Hand;
     let (tool, placing) = page_tool(view, app.quick_tool);
     // Text selection runs for the Select tool and for the markup tools (highlight…).
@@ -3441,6 +3457,7 @@ pub fn document_area(app: &mut PdfCraftApp, index: usize, ui: &mut egui::Ui) {
     let custom_line = custom_stamp.as_ref().and_then(|cs| cs.line.as_deref()).map(|t| app.session.stamp_line(t, &author));
     let mut open_props: Option<(usize, usize)> = None;
     let mut recolour: Option<pdfcraft_engine::Rgb> = None;
+    let mut add_picture = false;
     // The table being set up in its window, shown on its own document's page.
     let table_preview = app.field_table_draft.as_mut().filter(|d| d.doc == view.id).and_then(|d| Some(d.preview(info.pages.get(d.page)?, &form)));
     let can_modify = doc.allows_modification();
@@ -3647,6 +3664,7 @@ pub fn document_area(app: &mut PdfCraftApp, index: usize, ui: &mut egui::Ui) {
             app.comments_panel_closed = false;
         }
         Some(comments::CanvasAction::Properties(p, i)) => open_props = Some((p, i)),
+        Some(comments::CanvasAction::AddPicture) => add_picture = true,
         Some(comments::CanvasAction::Colour(c)) => recolour = Some(c),
         Some(comments::CanvasAction::CopyImage(p, i)) => image_action = Some(crate::edit_text_ui::ImageAction::Copy(p, i)),
         Some(comments::CanvasAction::CopyImageFile(p, i)) => image_action = Some(crate::edit_text_ui::ImageAction::CopyFile(p, i)),
@@ -3658,7 +3676,8 @@ pub fn document_area(app: &mut PdfCraftApp, index: usize, ui: &mut egui::Ui) {
         let id = app.views[index].id;
         app.run_link_script(id, page, link);
     }
-    if tool == QuickTool::Crop && cropped {
+    let cropped_by_hand = tool == QuickTool::Crop && cropped;
+    if cropped_by_hand {
         tool = QuickTool::Select;
     }
     let tool = finish_sign_requests(app, index, tool);
@@ -3686,6 +3705,13 @@ pub fn document_area(app: &mut PdfCraftApp, index: usize, ui: &mut egui::Ui) {
         avail,
     };
     apply_frame_requests(app, index, ui, requests);
+    if add_picture {
+        app.execute("comment.image");
+    }
+    if cropped_by_hand && let Some(doc) = app.views.get(index).and_then(|v| app.session.get(v.id)) {
+        app.crop_offer = Some((doc.id, doc.edit_generation()));
+    }
+    crate::crop::offer(app, index, ui, avail);
 }
 
 /// What the frame's input asked the app to do, once the document is no longer borrowed.

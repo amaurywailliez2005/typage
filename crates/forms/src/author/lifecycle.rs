@@ -109,7 +109,7 @@ pub fn add_field(doc: &mut Document, page: usize, rect: [f64; 4], kind: &NewFiel
             w.set(b"Ff".to_vec(), Object::Int(ff as i64));
             w.set(b"Opt".to_vec(), Object::Array(options.iter().map(|o| Object::String(PdfString::text(o))).collect()));
         }
-        NewField::Button { caption } => {
+        NewField::Button { caption } | NewField::File { caption } => {
             w.set(b"FT".to_vec(), Object::name("Btn"));
             w.set(b"Ff".to_vec(), Object::Int(flags::PUSH_BUTTON as i64));
             w.set(b"DA".to_vec(), PdfString::literal(b"/Helv 0 Tf 0 g".to_vec()));
@@ -117,6 +117,14 @@ pub fn add_field(doc: &mut Document, page: usize, rect: [f64; 4], kind: &NewFiel
             mk.set(b"BG".to_vec(), rgb([0.86, 0.86, 0.86]));
             mk.set(b"CA".to_vec(), PdfString::text(caption));
             w.set(b"MK".to_vec(), Object::Dict(mk));
+            if matches!(kind, NewField::File { .. }) {
+                // Readers that run scripts ask for the file, attach it and show its name.
+                let script = b"if (this.importDataObject({cName: event.target.name})) { var f = this.getDataObject(event.target.name); if (f) event.target.buttonSetCaption(f.path); }";
+                let mut a = Dict::new();
+                a.set(b"S".to_vec(), Object::name("JavaScript"));
+                a.set(b"JS".to_vec(), PdfString::literal(script.to_vec()));
+                w.set(b"A".to_vec(), Object::Dict(a));
+            }
         }
         NewField::Image => {
             w.set(b"FT".to_vec(), Object::name("Btn"));

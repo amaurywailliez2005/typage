@@ -74,6 +74,7 @@ pdfcraft-optimize = { path = "crates/optimize", version = "1.0.12" }
 pdfcraft-a11y = { path = "crates/a11y", version = "1.0.12" }
 pdfcraft-oracle = { path = "crates/oracle", version = "1.0.12" }
 pdfcraft-testkit = { path = "crates/testkit", version = "1.0.12" }
+pdfcraft-spell = { path = "crates/spell", version = "1.0.12" }
 pdfcraft-ocr = { path = "crates/ocr", version = "1.0.12" }
 pdfcraft-js = { path = "crates/js", version = "1.0.12" }
 pdfcraft-compare = { path = "crates/compare", version = "1.0.12" }

@@ -553,6 +553,7 @@ pub(crate) fn body(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens, kind: M
             ui.add(widgets::checkbox(&mut d.hf.shrink, tl!("Shrink the page content to make room for the header and footer")));
         }
         MarkKind::Watermark => {
+            watermark_presets(ui, &mut app.watermark_presets, d);
             ui.horizontal(|ui| {
                 ui.label(tl!("Source"));
                 widgets::radio_value(ui, &mut d.use_file, false, tl!("Text"));
@@ -606,6 +607,7 @@ pub(crate) fn body(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens, kind: M
                         ui.label(tl!("Vertical"));
                         ui.add(egui::DragValue::new(&mut d.wm.offset[1]).range(-MAX_OFFSET..=MAX_OFFSET).suffix(" pt"));
                     });
+                    ui.add(widgets::checkbox(&mut d.wm.tile, tl!("Repeat all over the page")));
                 });
             });
         }
@@ -812,6 +814,78 @@ fn undrawable(kind: MarkKind, d: &MarksDraft) -> Option<char> {
     }
 }
 
+/// Typage: the watermarks kept: choose one, keep the one being set up, or forget the chosen one.
+/// A watermark that is a picture isn't kept: its file is chosen each time.
+fn watermark_presets(ui: &mut egui::Ui, kept: &mut Vec<(String, Watermark)>, d: &mut MarksDraft) {
+    ui.horizontal(|ui| {
+        ui.label(tl!("My watermarks"));
+        let same = |w: &Watermark| *w == d.wm && !d.use_file && d.fit == (w.font_size == 0.0);
+        let now = kept
+            .iter()
+            .position(|(_, w)| same(w) || (w.font_size == 0.0 && d.fit && !d.use_file && *w == Watermark { font_size: 0.0, ..d.wm.clone() }));
+        let shown = now.and_then(|i| kept.get(i)).map_or_else(|| tl!("Choose…").to_string(), |(n, _)| n.clone());
+        let mut pick = None;
+        craft_ui::ComboBox::from_id_salt("wm-presets").selected_text(shown).width(180.0).show_ui(ui, |ui| {
+            for (i, (name, _)) in kept.iter().enumerate() {
+                if ui.selectable_label(now == Some(i), name).clicked() {
+                    pick = Some(i);
+                }
+            }
+        });
+        if let Some((_, w)) = pick.and_then(|i| kept.get(i)) {
+            d.wm = w.clone();
+            d.fit = w.font_size == 0.0;
+            d.use_file = false;
+        }
+        let text = d.wm.text.trim();
+        if ui.add_enabled(now.is_none() && !d.use_file && !text.is_empty(), egui::Button::new(tl!("Keep this one"))).clicked() {
+            let name: String = text.lines().next().unwrap_or_default().chars().take(40).collect();
+            let wm = Watermark { source: None, font_size: if d.fit { 0.0 } else { d.wm.font_size }, ..d.wm.clone() };
+            kept.push((name, wm));
+        }
+        if let Some(i) = now
+            && ui.button(tl!("Forget it")).clicked()
+        {
+            kept.remove(i);
+        }
+    });
+}
+
+/// The kept watermarks, as they are saved with the settings.
+pub(crate) fn presets_to_json(kept: &[(String, Watermark)]) -> serde_json::Value {
+    kept.iter()
+        .map(|(name, w)| {
+            serde_json::json!({
+                "name": name, "text": w.text, "size": w.font_size, "color": w.color, "opacity": w.opacity,
+                "rotation": w.rotation, "behind": w.behind, "offset": w.offset, "tile": w.tile,
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn presets_from_json(v: &serde_json::Value) -> Vec<(String, Watermark)> {
+    let plain = Watermark::default();
+    let num = |v: &serde_json::Value, or: f64, lo: f64, hi: f64| v.as_f64().filter(|x| x.is_finite()).unwrap_or(or).clamp(lo, hi);
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| {
+            let wm = Watermark {
+                text: p["text"].as_str().filter(|t| !t.trim().is_empty())?.to_string(),
+                font_size: num(&p["size"], 0.0, 0.0, 300.0),
+                color: std::array::from_fn(|i| num(&p["color"][i], plain.color[i], 0.0, 1.0)),
+                opacity: num(&p["opacity"], plain.opacity, 0.0, 1.0),
+                rotation: num(&p["rotation"], plain.rotation, -180.0, 180.0),
+                behind: p["behind"].as_bool().unwrap_or(false),
+                offset: std::array::from_fn(|i| num(&p["offset"][i], 0.0, -MAX_OFFSET, MAX_OFFSET)),
+                tile: p["tile"].as_bool().unwrap_or(false),
+                ..plain.clone()
+            };
+            Some((p["name"].as_str()?.to_string(), wm))
+        })
+        .collect()
+}
+
 fn mark_file(d: &MarksDraft) -> Option<pdfcraft_engine::MarkFile> {
     let (name, bytes) = d.file.clone().filter(|_| d.use_file)?;
     Some(pdfcraft_engine::MarkFile { name, bytes, page: d.file_page.max(1) - 1 })
@@ -894,6 +968,14 @@ pub fn edit(d: &MarksDraft, kind: MarkKind, count: usize) -> Edit {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kept_watermarks_come_back_as_they_were() {
+        let wm = Watermark { text: "DRAFT".into(), rotation: 30.0, offset: [5.0, -8.0], tile: true, ..Watermark::default() };
+        let kept = vec![("Draft".to_string(), wm)];
+        assert_eq!(presets_from_json(&presets_to_json(&kept)), kept);
+        assert!(presets_from_json(&serde_json::json!([{ "name": "x" }, 3])).is_empty());
+    }
 
     /// #5213: a mark's colour is sRGB (written as DeviceRGB), so the button shows it as is and
     /// an untouched button leaves it alone.

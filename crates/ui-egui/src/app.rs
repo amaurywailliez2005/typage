@@ -283,6 +283,12 @@ impl PdfCraftApp {
             typst_keys: crate::tools::typst_ui::default_box_keys(),
             typst_wrap_cm: crate::tools::typst_ui::DEFAULT_WRAP_CM,
             magnet: true,
+            loupe: true,
+            spelling: true,
+            crop_offer: None,
+            watermark_presets: Vec::new(),
+            page_grid: false,
+            page_grid_mm: 5.0,
             typst_prefs: Default::default(),
             keymap: Default::default(),
             shortcut_recording: None,
@@ -607,6 +613,7 @@ impl PdfCraftApp {
     fn logic_unguarded(&mut self, ctx: &egui::Context) {
         // Typage: menus, tooltips and the palette write the person's own shortcuts.
         crate::keymap::install(ctx, &self.keymap);
+        crate::tools::spell_ui::sync(self, ctx);
         #[cfg(test)]
         self.injected_panic(crate::frame_guard::FramePart::Logic);
         self.ctx = Some(ctx.clone());

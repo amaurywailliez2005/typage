@@ -1,6 +1,11 @@
 use super::{Color32, DocInfo, DocView, Pos2, Rect, pos2, vec2};
 
 impl DocView {
+    /// Whether the magnifier is open over the pages.
+    pub fn loupe_open(&self) -> bool {
+        self.loupe.at.is_some()
+    }
+
     /// Where `page` is drawn on screen this frame (`None` when it is not on screen).
     pub fn page_screen_rect(&self, page: usize) -> Option<Rect> {
         self.screen_xforms.iter().find(|(p, _)| *p == page).map(|(_, xf)| xf.rect)

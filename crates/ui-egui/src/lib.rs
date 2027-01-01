@@ -715,6 +715,19 @@ pub struct PdfCraftApp {
     pub typst_wrap_cm: f32,
     /// Typage: a drag on the page lines up with what is around it (Edit a PDF's panel).
     pub magnet: bool,
+    /// Typage: a long press on a page opens the magnifier (View menu).
+    pub loupe: bool,
+    /// Unknown words are underlined while typing.
+    pub spelling: bool,
+    /// A page was just cropped by hand: the document and its edit generation, while the offer to
+    /// crop the others like it is shown.
+    pub crop_offer: Option<(pdfcraft_engine::DocId, u64)>,
+    /// Watermarks kept to be used again: a name and its settings.
+    pub watermark_presets: Vec<(String, pdfcraft_engine::Watermark)>,
+    /// Typage: a grid shows over the pages, and what is dragged settles on it (View menu).
+    pub page_grid: bool,
+    /// Typage: that grid's step, in millimetres.
+    pub page_grid_mm: f32,
     /// Typage: the Typst settings of Preferences ▸ Typst annotations.
     pub typst_prefs: typst_panel::TypstPrefs,
     /// Typage: the keyboard shortcuts the person chose (Help ▸ Keyboard shortcuts), and the

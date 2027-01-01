@@ -47,11 +47,12 @@ pub enum FieldTool {
     List,
     Button,
     Image,
+    File,
     Date,
     Signature,
 }
 
-pub const FIELD_TOOLS: [FieldTool; 10] = [
+pub const FIELD_TOOLS: [FieldTool; 11] = [
     FieldTool::Text,
     FieldTool::TextTable,
     FieldTool::CheckBox,
@@ -60,6 +61,7 @@ pub const FIELD_TOOLS: [FieldTool; 10] = [
     FieldTool::List,
     FieldTool::Button,
     FieldTool::Image,
+    FieldTool::File,
     FieldTool::Date,
     FieldTool::Signature,
 ];
@@ -75,6 +77,7 @@ impl FieldTool {
             FieldTool::List => "form.add.list",
             FieldTool::Button => "form.add.button",
             FieldTool::Image => "form.add.image",
+            FieldTool::File => "form.add.file",
             FieldTool::Date => "form.add.date",
             FieldTool::Signature => "form.add.signature",
         }
@@ -94,6 +97,7 @@ impl FieldTool {
             FieldTool::List => "List box",
             FieldTool::Button => "Button",
             FieldTool::Image => "Image field",
+            FieldTool::File => "File field",
             FieldTool::Date => "Date field",
             FieldTool::Signature => "Digital signature",
         }
@@ -119,6 +123,7 @@ impl FieldTool {
             FieldTool::List => NewField::List { options: Vec::new(), multi: false },
             FieldTool::Button => NewField::Button { caption: String::new() },
             FieldTool::Image => NewField::Image,
+            FieldTool::File => NewField::File { caption: tl!("Attach a file…").to_string() },
             FieldTool::Date => NewField::Date,
             FieldTool::Signature => NewField::Signature,
         }
@@ -134,7 +139,7 @@ impl FieldTool {
             FieldTool::Image => (144.0, 108.0),
             FieldTool::Signature => (180.0, 36.0),
             FieldTool::Date => (108.0, 22.0),
-            FieldTool::Text | FieldTool::Combo => (144.0, 22.0),
+            FieldTool::Text | FieldTool::Combo | FieldTool::File => (144.0, 22.0),
         }
     }
 }

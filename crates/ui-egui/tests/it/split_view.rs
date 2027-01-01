@@ -367,7 +367,7 @@ fn the_active_panes_line_is_drawn_under_an_open_menu() {
 #[test]
 fn the_title_bar_button_puts_another_pdf_beside_the_current_one() {
     let mut h = harness(&["cours.pdf", "exercices.pdf"]);
-    h.get_by_label("Two PDFs side by side").click();
+    h.get_by_label("Two PDFs side by side").click_secondary();
     h.run_steps(3);
     h.get_by_role_and_label(Role::Button, "cours.pdf").click();
     h.run_steps(4);
@@ -375,7 +375,7 @@ fn the_title_bar_button_puts_another_pdf_beside_the_current_one() {
     assert_eq!(h.state().views[cours].place(), Place::Second);
     let (left, right) = (h.state().views[exercices].viewport_rect(), h.state().views[cours].viewport_rect());
     assert!(right.left() >= left.right() && left.width() > 200.0 && right.width() > 200.0, "{left:?} {right:?}");
-    h.get_by_label("Two PDFs side by side").click();
+    h.get_by_label("Two PDFs side by side").click_secondary();
     h.run_steps(3);
     // (The menu's, not the rail's button of the same name further down.)
     let back = h.get_all_by_label("Back to a single view").min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).expect("in the menu");
@@ -423,18 +423,21 @@ fn one_toolbar_serves_both_panes() {
     }
 }
 
-/// Typage: the rail's Split button puts the other open PDF beside this one, and back.
+/// Typage: the rail's Split button and the title bar's both put the other open PDF beside this
+/// one, and back.
 #[test]
-fn the_rails_split_button_splits_and_goes_back_in_one_click() {
-    let mut h = harness(&["cours.pdf", "exercices.pdf"]);
-    h.get_by_label("Split the window").click();
-    h.run_steps(4);
-    assert_eq!(places(&h), [Place::Second, Place::Main], "the other PDF goes to the right");
-    assert_eq!(h.state().session.docs().len(), 2);
-    h.get_by_label("Back to a single view").click();
-    h.run_steps(4);
-    assert!(h.state().panes.split.is_none());
-    assert_eq!(h.state().views.len(), 2, "both stay open");
+fn the_split_buttons_split_and_go_back_in_one_click() {
+    for (on, off) in [("Split the window", "Back to a single view"), ("Two PDFs side by side", "Two PDFs side by side")] {
+        let mut h = harness(&["cours.pdf", "exercices.pdf"]);
+        h.get_by_label(on).click();
+        h.run_steps(4);
+        assert_eq!(places(&h), [Place::Second, Place::Main], "{on}: the other PDF goes to the right");
+        assert_eq!(h.state().session.docs().len(), 2);
+        h.get_by_label(off).click();
+        h.run_steps(4);
+        assert!(h.state().panes.split.is_none(), "{on}");
+        assert_eq!(h.state().views.len(), 2, "both stay open");
+    }
 }
 
 /// Typage: in split view the side panel names the document it is about, the one last clicked.

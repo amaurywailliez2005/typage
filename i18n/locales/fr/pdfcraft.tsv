@@ -4780,3 +4780,28 @@ review-suggestion	Replacement text	Texte de remplacement
 	Same size for all	Même taille pour toutes
 	Same colour for all	Même couleur pour toutes
 	Text colour:	Couleur du texte :
+	Magnifier on long press	Loupe par appui long
+	Shows a grid over the pages. What you drag settles on it.	Affiche une grille sur les pages. Ce que vous déplacez s'y cale.
+	File field	Champ fichier
+	Add a file field	Ajouter un champ fichier
+	This document's permissions don't allow attaching files	Les autorisations de ce document ne permettent pas de joindre des fichiers
+	Crop all pages like this one	Rogner toutes les pages comme celle-ci
+	These pages have no white margin to remove	Ces pages n'ont pas de marge blanche à supprimer
+	This page is cropped.	Cette page est rognée.
+	My watermarks	Mes filigranes
+	Keep this one	Garder celui-ci
+	Forget it	L'oublier
+	Repeat all over the page	Répéter sur toute la page
+	Add a picture as a comment…	Ajouter une image en commentaire…
+	The text recognition that comes with Windows; it reads accents	La reconnaissance de texte fournie avec Windows ; elle lit les accents
+	Windows' text recognition is not available on this computer	La reconnaissance de texte de Windows n'est pas disponible sur cet ordinateur
+	Add a dictionary…	Ajouter un dictionnaire…
+	Add a dictionary	Ajouter un dictionnaire
+	Dictionaries	Dictionnaires
+	No suggestion	Aucune suggestion
+	Add to my words	Ajouter à mes mots
+	The dictionary {name} is ready	Le dictionnaire {name} est prêt
+	Dictionaries are not available on the web yet	Les dictionnaires ne sont pas encore disponibles sur le web
+	This is not a dictionary Typage can read: it needs a .dic file named after its language, with its .aff file beside it	Typage ne peut pas lire ce dictionnaire : il faut un fichier .dic portant le nom de sa langue, avec son fichier .aff à côté
+	Add a picture in the box…	Mettre une image dans le cadre…
+	Right-click to choose which PDF	Clic droit pour choisir quel PDF

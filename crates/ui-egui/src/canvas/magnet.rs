@@ -21,6 +21,7 @@ const START: f32 = 3.0;
 /// A frame or background the page draws is lined up with only when it is at least this wide and
 /// high on the page (points): a drawing's small strokes would catch everywhere.
 const MIN_SHAPE: f64 = 24.0;
+const GRID: Color32 = Color32::from_rgb(0x3B, 0x82, 0xD6);
 const GUIDE: Color32 = Color32::from_rgb(0xE0, 0x2F, 0x8A);
 
 type Places = Vec<(ObjectTarget, [f64; 4])>;
@@ -29,6 +30,8 @@ type Places = Vec<(ObjectTarget, [f64; 4])>;
 pub(crate) struct Magnet {
     /// Turned off in Edit a PDF's panel.
     pub off: bool,
+    /// The step of the grid shown over the pages, in millimetres; `None` while it is hidden.
+    pub grid_mm: Option<f32>,
     /// The guides of this frame's drag, on screen, and their page.
     lines: Option<(usize, Vec<[Pos2; 2]>)>,
     /// What lies on the page last asked about: its document generation, the page, the objects.
@@ -96,7 +99,8 @@ fn moving(view: &DocView, info: &DocInfo, ptr: &PagePointer) -> Option<Moving> {
 /// Line this frame's drag up: move the pointer `ptr` the pages read, and keep the guides to draw.
 pub(super) fn pull(view: &mut DocView, doc: &Document, info: &DocInfo, ptr: &mut PagePointer) {
     view.magnet.lines = None;
-    if view.magnet.off || ptr.modifiers.alt {
+    let grid = view.magnet.grid_mm;
+    if (view.magnet.off && grid.is_none()) || ptr.modifiers.alt {
         return;
     }
     let Some(at) = ptr.released.or(ptr.pos) else { return };
@@ -116,7 +120,7 @@ pub(super) fn pull(view: &mut DocView, doc: &Document, info: &DocInfo, ptr: &mut
         let r = screen(target, r);
         if m.objects.contains(target) {
             own = own.union(r);
-        } else if m.drawing.is_none_or(|d| target.kind != ObjectKind::Annotation || d.min.distance(r.min) > 2.0) {
+        } else if !view.magnet.off && m.drawing.is_none_or(|d| target.kind != ObjectKind::Annotation || d.min.distance(r.min) > 2.0) {
             // (An annotation being edited is under its own drawing.)
             others.push(r);
         }
@@ -124,11 +128,57 @@ pub(super) fn pull(view: &mut DocView, doc: &Document, info: &DocInfo, ptr: &mut
     if !own.is_positive() {
         return;
     }
-    let (by, lines) = line_up(own.translate(at - m.start), &others, xf.rect);
+    let moved = own.translate(at - m.start);
+    let (mut by, lines) = if view.magnet.off { (Vec2::ZERO, Vec::new()) } else { line_up(moved, &others, xf.rect) };
+    if let Some(mm) = grid {
+        let caught = [0, 1].map(|axis| lines.iter().any(|[a, b]| a[axis] == b[axis]));
+        by += to_grid(moved, xf.rect.min, grid_step(mm, xf.zoom()), caught);
+    }
     for p in [&mut ptr.pos, &mut ptr.released].into_iter().flatten() {
         *p += by;
     }
     view.magnet.lines = Some((m.page, lines));
+}
+
+/// The grid's step on screen, at `zoom` screen points per page point.
+fn grid_step(mm: f32, zoom: f32) -> f32 {
+    mm * 72.0 / 25.4 * zoom
+}
+
+/// The movement that puts the left and top edges of `r` on the grid of `step` from `origin`, but
+/// for the axes `caught` on something else.
+fn to_grid(r: Rect, origin: Pos2, step: f32, caught: [bool; 2]) -> Vec2 {
+    let mut by = Vec2::ZERO;
+    if step.is_finite() && step > 0.0 {
+        for axis in [0, 1].into_iter().filter(|a| !caught[*a]) {
+            let from = r.min[axis] - origin[axis];
+            by[axis] = (from / step).round() * step - from;
+        }
+    }
+    by
+}
+
+/// The grid over the page shown at `xf`: every fifth line is stronger, and lines too close to
+/// tell apart are left out.
+pub(super) fn paint_grid(painter: &egui::Painter, view: &DocView, xf: &super::PageXform) {
+    let Some(step) = view.magnet.grid_mm.map(|mm| grid_step(mm, xf.zoom())) else { return };
+    let seen = xf.rect.intersect(painter.clip_rect());
+    if step.is_nan() || step < 0.2 || !seen.is_positive() {
+        return;
+    }
+    for axis in [0, 1] {
+        let first = ((seen.min[axis] - xf.rect.min[axis]) / step).ceil().max(0.0) as i64;
+        let last = ((seen.max[axis] - xf.rect.min[axis]) / step).floor() as i64;
+        for i in first..=last {
+            let strong = i % 5 == 0;
+            if !strong && step < 5.0 || step * 5.0 < 5.0 {
+                continue;
+            }
+            let at = xf.rect.min[axis] + i as f32 * step;
+            let stroke = Stroke::new(if strong { 1.0 } else { 0.5 }, GRID.gamma_multiply(if strong { 0.55 } else { 0.35 }));
+            if axis == 0 { painter.vline(at, seen.y_range(), stroke) } else { painter.hline(seen.x_range(), at, stroke) };
+        }
+    }
 }
 
 /// The guides on `page`.
@@ -196,6 +246,17 @@ mod tests {
 
     fn r(x: f32, y: f32, w: f32, h: f32) -> Rect {
         Rect::from_min_size(pos2(x, y), vec2(w, h))
+    }
+
+    #[test]
+    fn a_box_settles_on_the_grid_where_nothing_else_caught_it() {
+        let (origin, step) = (pos2(7.0, 3.0), 10.0);
+        let on = |v: f32, o: f32| ((v - o) / step - ((v - o) / step).round()).abs() < 1e-4;
+        let b = r(41.0, 58.0, 33.0, 12.0);
+        let free = b.translate(to_grid(b, origin, step, [false, false]));
+        assert!(on(free.left(), origin.x) && on(free.top(), origin.y), "{free:?}");
+        assert!((free.min - b.min).abs().max_elem() <= step / 2.0);
+        assert_eq!(to_grid(b, origin, step, [true, false]).x, 0.0);
     }
 
     #[test]

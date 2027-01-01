@@ -164,13 +164,14 @@ fn edges_are_primary_finite_in_order_and_capped() {
 }
 
 /// The page modules: the per-page chain in `canvas::document_area` and what it calls.
-const PAGE_MODULES: [&str; 41] = [
+const PAGE_MODULES: [&str; 42] = [
     "canvas.rs",
     "canvas/page_input.rs",
     "canvas/area.rs",
     "canvas/bars.rs",
     "canvas/cache.rs",
     "canvas/find.rs",
+    "canvas/loupe.rs",
     "canvas/magnet.rs",
     "canvas/navigation.rs",
     "canvas/organize.rs",
@@ -630,12 +631,13 @@ const ROUTER_READS: [&str; 6] = [
 /// page and tells each module what the press is to its page (`PagePress`): modules never read the
 /// router, and outside `canvas` the compiler refuses them (its methods are `pub(in crate::canvas)`).
 /// An unused entry fails the test.
-const ROUTER_READERS: [(&str, &str, &str); 2] = [
+const ROUTER_READERS: [(&str, &str, &str); 3] = [
     (
         "canvas/page_input.rs",
         "page_tool_input",
         "the page view: what the press is to each page (`press_for`), and whether its drag is the text's (`keeps_drag`)",
     ),
+    ("canvas/loupe.rs", "update", "Typage: whether a long press is on a field, which keeps it (`held`)"),
     ("canvas/touch.rs", "update", "Typage: whether a finger's drag scrolls the view, or is of what it began on (`held`)"),
 ];
 
@@ -664,8 +666,9 @@ fn takes_the_router(line: &str) -> bool {
 const PRESS_IGNORES: [&str; 1] = ["press_cancelled = true"];
 
 /// The one function that ignores a press until the button is up: (file, function, why).
-const PRESS_IGNORERS: [(&str, &str, &str); 2] = [
+const PRESS_IGNORERS: [(&str, &str, &str); 3] = [
     ("canvas/page_input.rs", "cancel_on_escape", "Escape abandons the gesture the press drives, whichever tool's"),
+    ("canvas/loupe.rs", "update", "Typage: a long press that opens the magnifier is taken from the pages, as Escape does"),
     ("canvas/touch.rs", "begin", "Typage: a finger that scrolls the view takes its press from the pages, as Escape does"),
 ];
 

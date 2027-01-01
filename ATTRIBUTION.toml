@@ -3358,7 +3358,7 @@ licence = "MIT OR Apache-2.0"
 licence_file = "i18n/LICENSE-MIT"
 kind = "translation"
 usage = "Interface text, read by crates/ui-egui/build.rs"
-sha256 = "3329b3e588ebb2578e95f158b44a6ac689cab08ab907f08fe3e140197a3d76fc"
+sha256 = "9c3f061d474f184e40cd04b057884682bac50f1f98002c78c3799b4ea498e3e4"
 
 [[asset]]
 path = "i18n/locales/dv/common.tsv"
@@ -3490,7 +3490,7 @@ licence = "MIT OR Apache-2.0"
 licence_file = "i18n/LICENSE-MIT"
 kind = "translation"
 usage = "Interface text, read by crates/ui-egui/build.rs"
-sha256 = "0321a58d4848ed44718f1d8a41a356dc90994f9e8a1acadd3feffee1e3158a19"
+sha256 = "1b66adf670b089276cede96af7c71d0a2959f5673ba78e26d92a6377e3c74f42"
 
 [[asset]]
 path = "i18n/locales/he/common.tsv"

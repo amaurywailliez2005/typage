@@ -1066,11 +1066,11 @@ title = "Loupe magnifier tool"
 area = "B"
 tier = "P2"
 milestone = "M3"
-status = "planned"
-commands = []
+status = "shipped"
+commands = ["view.loupe"]
 tools = []
-evidence = []
-notes = ""
+evidence = ["crates/ui-egui/tests/it/typage.rs::holding_the_button_still_opens_the_loupe"]
+notes = "Typage: a long press with the Select or Hand tool opens a round glass that follows the pointer until the button is up; View ▸ Magnifier on long press turns it off; no separate floating Loupe window"
 
 [[feature]]
 id = "view.pan-and-zoom"
@@ -1642,11 +1642,11 @@ title = "Grid and snap to grid"
 area = "B"
 tier = "P2"
 milestone = "M12"
-status = "planned"
-commands = []
+status = "partial"
+commands = ["view.grid"]
 tools = []
-evidence = []
-notes = ""
+evidence = ["crates/ui-egui/src/canvas/magnet.rs::a_box_settles_on_the_grid_where_nothing_else_caught_it"]
+notes = "Typage: a grid in millimetres over the pages, whose step is in the Edit panel, that dragged boxes settle on (Alt lets go); no offset, subdivisions or colour yet"
 
 [[feature]]
 id = "view.guides"
@@ -2654,11 +2654,11 @@ title = "Spell check in comments, form fields and edited text"
 area = "C"
 tier = "P2"
 milestone = "M12"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "partial"
+commands = ["edit.spelling"]
+tools = ["spell_check"]
+evidence = ["crates/ui-egui/src/tools/spell_ui.rs::each_text_is_read_in_its_own_language_and_words_can_be_learnt", "crates/spell/src/lib.rs::suggestions_are_words_and_keep_the_capital"]
+notes = "Typage: unknown words are underlined while typing a comment, a reply, added text or a Typst note, with suggestions on a right-click; form fields and the page's own paragraphs are not checked yet"
 
 [[feature]]
 id = "edit.spell-dictionaries"
@@ -2666,11 +2666,11 @@ title = "Spelling dictionaries per language and a user dictionary"
 area = "C"
 tier = "P2"
 milestone = "M12"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "shipped"
+commands = ["edit.add_dictionary"]
+tools = ["spell_check"]
+evidence = ["crates/ui-egui/src/tools/spell_ui.rs::a_dictionary_file_names_its_language", "crates/ui-egui/src/tools/spell_ui.rs::each_text_is_read_in_its_own_language_and_words_can_be_learnt"]
+notes = "Typage: .dic and .aff files in the dictionary folder, each text read with the one that knows most of its words, and the person's own words in my-words.txt; no dictionary is shipped"
 
 [[feature]]
 id = "edit.format-panel"
@@ -3235,10 +3235,10 @@ area = "D"
 tier = "P1"
 milestone = "M4"
 status = "shipped"
-commands = ["page.boxes"]
+commands = ["page.boxes", "page.trim_margins", "page.crop_all"]
 tools = ["page_set_box"]
-evidence = ["crates/ui-egui/tests/it/pageboxes.rs::set_page_boxes_dialog_applies_margins_to_the_chosen_pages", "crates/organize/src/tests.rs::page_boxes_default_inherit_and_set"]
-notes = "crop/trim/bleed/art/media, margins in pt/in/mm, page ranges, preview; no Remove white margins yet"
+evidence = ["crates/ui-egui/tests/it/pageboxes.rs::set_page_boxes_dialog_applies_margins_to_the_chosen_pages", "crates/organize/src/tests.rs::page_boxes_default_inherit_and_set", "crates/engine/src/trim_margins.rs::blank_margins_are_cut_and_the_crop_can_be_repeated"]
+notes = "crop/trim/bleed/art/media, margins in pt/in/mm, page ranges, preview. Typage: Remove white margins and Crop all pages like this one (Pages panel; trim_margins of page_set_box)"
 
 [[feature]]
 id = "organize.crop-tool"
@@ -3970,11 +3970,11 @@ title = "Add an image as a comment"
 area = "E"
 tier = "P2"
 milestone = "M5"
-status = "planned"
-commands = []
+status = "shipped"
+commands = ["comment.image"]
 tools = []
-evidence = []
-notes = ""
+evidence = ["crates/ui-egui/tests/it/typage.rs::a_picture_goes_inside_the_selected_callout"]
+notes = "Typage: a picture chosen from a file is a custom stamp, in the middle of the page or inside the selected text box or callout, which then moves with it"
 
 [[feature]]
 id = "comment.line-endings"
@@ -5071,6 +5071,18 @@ commands = ["form.add.button"]
 tools = ["form_add_field"]
 evidence = ["crates/forms/src/tests.rs::every_field_type_can_be_added_named_and_drawn"]
 notes = "Button1…; actions arrive with the JavaScript engine"
+
+[[feature]]
+id = "form.add-file-field"
+title = "Typage: fields that attach a file to the document"
+area = "F"
+tier = "P1"
+milestone = "M6"
+status = "shipped"
+commands = ["form.add.file"]
+tools = ["form_add_field"]
+evidence = ["crates/forms/src/tests.rs::file_fields_ask_for_a_file", "crates/ui-egui/tests/it/typage.rs::a_file_field_attaches_the_chosen_file"]
+notes = "push button with importDataObject, recognised natively; clicking asks for a file, attaches it to the document and shows its name on the button"
 
 [[feature]]
 id = "form.add-image-field"

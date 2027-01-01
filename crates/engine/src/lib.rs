@@ -60,6 +60,7 @@ pub mod signature_scan;
 mod sources;
 pub mod spooler;
 mod stamp_preview;
+mod trim_margins;
 mod typst_preview;
 #[cfg(test)]
 mod test_hooks;

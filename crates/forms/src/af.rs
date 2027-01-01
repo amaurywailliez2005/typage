@@ -217,6 +217,8 @@ pub enum ButtonAction {
     Submit(String),
     /// `event.target.buttonImportIcon()`: choose an image for the button (an image field).
     ImportIcon,
+    /// Typage: `this.importDataObject(…)`: choose a file to attach to the document (a file field).
+    ImportFile,
     /// A script Typage can't run yet.
     Script(String),
 }
@@ -254,6 +256,9 @@ pub fn button_script(js: &str) -> ButtonAction {
     if compact.trim_end_matches(';') == "event.target.buttonImportIcon()" {
         return ButtonAction::ImportIcon;
     }
+    if compact.starts_with("if(this.importDataObject({cName:event.target.name}))") || call(t, "this.importDataObject").is_some() {
+        return ButtonAction::ImportFile;
+    }
     match compact.trim_end_matches(';') {
         "this.pageNum++" | "pageNum++" => ButtonAction::Named("NextPage".into()),
         "this.pageNum--" | "pageNum--" => ButtonAction::Named("PrevPage".into()),
@@ -275,6 +280,7 @@ mod button_tests {
         assert_eq!(button_script("app.launchURL(\"https://example.org\", true);"), ButtonAction::Uri("https://example.org".into()));
         assert_eq!(button_script("this.pageNum++;"), ButtonAction::Named("NextPage".into()));
         assert_eq!(button_script("event.target.buttonImportIcon();"), ButtonAction::ImportIcon);
+        assert_eq!(button_script("this.importDataObject(\"report\");"), ButtonAction::ImportFile);
         assert!(matches!(button_script("var x = 1; doStuff(x);"), ButtonAction::Script(_)));
     }
 }

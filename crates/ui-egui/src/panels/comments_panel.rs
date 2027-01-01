@@ -547,14 +547,14 @@ fn card(ui: &mut egui::Ui, view: &mut DocView, context: CardContext<'_>) -> Opti
                     // The field fills its line and Post sits right-aligned under it: a field sized
                     // around the button can't fit every language's "Post" exactly, and any overflow
                     // would widen the resizable panel again on every repaint.
-                    let r = ui.add(
-                        crate::widgets::block(&mut view.comments.reply)
-                            .desired_rows(1)
-                            .return_key(egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::Enter))
-                            .hint_text(tl!("Add a reply"))
-                            .desired_width(f32::INFINITY)
-                            .id_salt(("comment-reply", key)),
-                    );
+                    let r = crate::widgets::block(&mut view.comments.reply)
+                        .desired_rows(1)
+                        .return_key(egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::Enter))
+                        .hint_text(tl!("Add a reply"))
+                        .desired_width(f32::INFINITY)
+                        .id_salt(("comment-reply", key))
+                        .show(ui);
+                    let r = crate::tools::spell_ui::mark(ui, &mut view.comments.reply, r, false);
                     let enter = crate::comments::submit_key(ui, &r, true);
                     let ok = !view.comments.reply.trim().is_empty();
                     let post =
@@ -676,7 +676,8 @@ fn card(ui: &mut egui::Ui, view: &mut DocView, context: CardContext<'_>) -> Opti
 fn inline_editor(ui: &mut egui::Ui, t: &Tokens, view: &mut DocView, key: (usize, usize), rows: usize) -> Option<Edit> {
     let mut edit = None;
     let (_, _, text) = view.comments.editing.as_mut()?;
-    let r = ui.add(crate::widgets::block(text).desired_rows(rows).desired_width(f32::INFINITY).id_salt(("comment-edit", key)));
+    let r = crate::widgets::block(text).desired_rows(rows).desired_width(f32::INFINITY).id_salt(("comment-edit", key)).show(ui);
+    let r = crate::tools::spell_ui::mark(ui, text, r, false);
     match view.comments.editor_focus.take() {
         Some(crate::comments::EditorFocus::Take) => r.request_focus(),
         Some(crate::comments::EditorFocus::Release) => r.surrender_focus(),

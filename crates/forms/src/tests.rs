@@ -3245,6 +3245,15 @@ fn image_fields_ask_for_a_picture_and_show_it() {
 }
 
 #[test]
+fn file_fields_ask_for_a_file() {
+    let mut doc = one_page();
+    let kind = NewField::File { caption: "Attach a file".into() };
+    let name = add_field(&mut doc, 0, [50.0, 600.0, 250.0, 622.0], &kind, None).unwrap();
+    let f = fields(&doc).into_iter().find(|f| f.name == name).unwrap();
+    assert_eq!((f.kind, f.button.clone()), (FieldKind::PushButton, Some(af::ButtonAction::ImportFile)));
+}
+
+#[test]
 fn field_actions_round_trip_on_every_trigger() {
     let mut doc = fixture();
     let name = "go".to_string();

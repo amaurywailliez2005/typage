@@ -203,6 +203,8 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
                 items: &[
                     item("Set page boxes", "square-dashed-mouse-pointer", "page.boxes", Ready),
                     item("Crop pages", "crop", "page.crop", Ready),
+                    item("Crop all pages like this one", "crop", "page.crop_all", Ready),
+                    item("Remove white margins", "crop", "page.trim_margins", Ready),
                     item("Duplicate pages", "copy-plus", "page.duplicate", Ready),
                     item("Reverse pages", "arrow-up-down", "page.reverse", Ready),
                     item("Page labels", "tag", "page.number", Ready),
@@ -228,6 +230,8 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
                     item("Squiggly underline", "spline", "comment.squiggly", Ready),
                     item("Text box", "type", "comment.freetext", Ready),
                     item("Typst annotation", "braces", "comment.typst", Ready),
+                    item("Callout", "message-square-quote", "comment.callout", Ready),
+                    item("Add a picture as a comment…", "image", "comment.image", Ready),
                 ],
             },
             ToolSection {
@@ -358,6 +362,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
                     item("List box", "list", "form.add.list", Ready),
                     item("Button", "square", "form.add.button", Ready),
                     item("Image field", "image", "form.add.image", Ready),
+                    item("File field", "paperclip", "form.add.file", Ready),
                     item("Date field", "clock-3", "form.add.date", Ready),
                     item("Digital signature", "signature", "form.add.signature", Ready),
                 ],
